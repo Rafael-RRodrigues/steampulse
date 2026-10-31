@@ -90,6 +90,7 @@ class SteamPulseDB:
                     gross_revenue_usd DOUBLE NOT NULL,
                     net_revenue_usd DOUBLE NOT NULL,
                     confirmed_milestone_owners BIGINT,
+                    milestone_headline VARCHAR,
                     dev_update_count INTEGER DEFAULT 0,
                     dev_activity_score DOUBLE DEFAULT 0.0,
                     estimation_method VARCHAR NOT NULL,
@@ -97,6 +98,18 @@ class SteamPulseDB:
                 );
                 """
             )
+            # Ensure milestone_headline column exists if migrating an older DB file
+            conn.execute(
+                "ALTER TABLE sales_estimates ADD COLUMN IF NOT EXISTS milestone_headline VARCHAR;"
+            )
+
+    def reset_catalog(self) -> None:
+        """Clear existing records prior to a fresh full-catalog collection."""
+        with self.connect() as conn:
+            conn.execute("DELETE FROM sales_estimates;")
+            conn.execute("DELETE FROM dev_announcements;")
+            conn.execute("DELETE FROM game_tags;")
+            conn.execute("DELETE FROM games;")
 
     def upsert_games(self, games: list[dict[str, Any]]) -> int:
         """Insert or update game metadata records and record a CCU snapshot."""
@@ -232,6 +245,7 @@ class SteamPulseDB:
                 float(e["gross_revenue_usd"]),
                 float(e["net_revenue_usd"]),
                 e.get("confirmed_milestone_owners"),
+                e.get("milestone_headline"),
                 int(e.get("dev_update_count") or 0),
                 float(e.get("dev_activity_score") or 0.0),
                 str(e.get("estimation_method") or "hybrid_boxleiter_ml"),
@@ -245,9 +259,10 @@ class SteamPulseDB:
                 INSERT OR REPLACE INTO sales_estimates (
                     app_id, estimated_owners_p10, estimated_owners_p50, estimated_owners_p90,
                     effective_multiplier, gross_revenue_usd, net_revenue_usd,
-                    confirmed_milestone_owners, dev_update_count, dev_activity_score,
+                    confirmed_milestone_owners, milestone_headline,
+                    dev_update_count, dev_activity_score,
                     estimation_method, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -294,6 +309,7 @@ class SteamPulseDB:
                     s.gross_revenue_usd,
                     s.net_revenue_usd,
                     s.confirmed_milestone_owners,
+                    s.milestone_headline,
                     COALESCE(s.dev_update_count, 0) AS dev_update_count,
                     COALESCE(s.dev_activity_score, 0.0) AS dev_activity_score,
                     COALESCE(s.estimation_method, 'pending') AS estimation_method

@@ -10,7 +10,7 @@ DEFAULT_DB_PATH = DATA_DIR / "steampulse.duckdb"
 STEAM_SEARCH_RESULTS_URL = "https://store.steampowered.com/search/results/"
 STEAM_POPULAR_TAGS_URL = "https://store.steampowered.com/tagdata/populartags/english"
 STEAM_STORE_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails"
-STEAM_APPREVIEWS_URL = "https://store.steampowered.com/appreviews/{app_id}"
+STEAM_REVIEW_HISTOGRAM_URL = "https://store.steampowered.com/appreviewhistogram/{app_id}"
 STEAM_CURRENT_PLAYERS_URL = (
     "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/"
 )
@@ -24,7 +24,6 @@ REFUND_AND_VAT_FACTOR = 0.84         # Deduction factor for VAT/sales tax and re
 STEAM_PLATFORM_CUT = 0.30            # Standard Valve platform commission (30%)
 
 # Baseline Boxleiter multipliers by release year (Estimated Owners per Review)
-# Older games had lower review participation rates; newer releases see more reviews per buyer.
 BOXLEITER_YEAR_MULTIPLIERS: dict[int, float] = {
     2015: 55.0,
     2016: 50.0,
@@ -39,3 +38,15 @@ BOXLEITER_YEAR_MULTIPLIERS: dict[int, float] = {
     2025: 27.5,
     2026: 27.0,
 }
+
+# Benchmark flagship titles & expansions guaranteed to be included for milestone calibration
+BENCHMARK_MILESTONE_APP_IDS: list[int] = [
+    1245620,  # ELDEN RING (30M / 25M / 20M Tarnished + 5M Realm of Shadow)
+    2622380,  # ELDEN RING NIGHTREIGN (3.5M / 2M Nightfarers + 2M Forsaken Hollows)
+    2778580,  # ELDEN RING Shadow of the Erdtree (5M copies sold expansion)
+    1623730,  # Palworld (40M players)
+    1203620,  # Enshrouded (4M Flameborn / 3M players)
+    1771300,  # Kingdom Come: Deliverance II (6M / 4M copies)
+    2379780,  # Balatro (2M / 1M / 250k units sold)
+    2358720,  # Black Myth: Wukong
+]

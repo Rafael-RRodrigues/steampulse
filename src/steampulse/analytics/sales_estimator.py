@@ -1,4 +1,4 @@
-"""Hybrid Sales & Revenue Estimation Engine (Dynamic Boxleiter + Supervised ML Calibration)."""
+"""Hybrid Sales & Revenue Estimation Engine (Dynamic Boxleiter + Official Milestone Calibration + ML)."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ from steampulse.config import (
 
 class HybridSalesEstimator:
     """
-    Estimates copies sold (P10, P50, P90) and Gross/Net Revenue (USD) by combining:
-    1. User review volume calibrated by release year;
+    Estimates copies sold / owners (P10, P50, P90) and Gross/Net Revenue (USD) by combining:
+    1. Verified global user review volume (appreviewhistogram + SteamSpy) calibrated by release year;
     2. Active concurrent players (live CCU and peak CCU) + Median Playtime retention;
-    3. Developer announcements (update cadence + NLP-extracted sales milestones);
-    4. Supervised log-scale RandomForestRegressor calibrated on confirmed milestones.
+    3. Official celebratory sales/player milestones extracted via NLP from developer announcements;
+    4. Supervised log-scale RandomForestRegressor calibrated on confirmed milestone ground-truths.
     """
 
     def __init__(self) -> None:
@@ -52,27 +52,28 @@ class HybridSalesEstimator:
         review_score_pct: float,
         dev_activity_score: float,
         is_free: bool = False,
+        is_dlc: bool = False,
     ) -> float:
         """
         Compute the effective Owners-per-Review multiplier adjusted by engagement signals:
-        - CCU / Reviews ratio (reflects active player momentum & recent unreviewed purchases)
+        - CCU / Reviews ratio (active player momentum & recent unreviewed purchases)
         - Median playtime (high-retention replayable games vs. short narrative titles)
-        - Price bracket (low-price impulse buys exhibit lower review rates per buyer)
+        - Price bracket & DLC status (expansions have ~1.8x fewer reviews per buyer than base games)
         - Developer update activity (long-tail conversion across seasonal sales)
         """
         base = self.base_year_multiplier(release_year)
+        if is_dlc:
+            base *= 1.85  # Expansions/DLCs receive ~55% fewer reviews per purchase than standalone games
+
         reviews_safe = max(total_reviews, 1)
 
-        # 1. Active concurrent player intensity relative to total reviews
         effective_ccu = max(current_ccu, int(peak_ccu * 0.45))
         ccu_to_reviews = effective_ccu / reviews_safe
         ccu_factor = 1.0 + np.clip(math.log1p(ccu_to_reviews * 35.0) * 0.11 - 0.06, -0.10, 0.25)
 
-        # 2. Median playtime factor (in minutes)
         playtime_hours = max(median_playtime_mins, 30) / 60.0
         playtime_factor = 1.0 + np.clip(math.log10(playtime_hours / 6.0) * 0.08, -0.08, 0.15)
 
-        # 3. Price tier factor
         if is_free or price_usd <= 0.0:
             price_factor = 1.35
         elif price_usd < 6.0:
@@ -84,17 +85,15 @@ class HybridSalesEstimator:
         else:
             price_factor = 0.94
 
-        # 4. Extreme sentiment factor (review bombing or viral acclaim increases review rate)
         if review_score_pct < 55.0 or review_score_pct > 96.0:
             sentiment_factor = 0.91
         else:
             sentiment_factor = 1.00
 
-        # 5. Developer post-launch support factor
         dev_factor = 1.0 + np.clip((dev_activity_score - 40.0) / 500.0, -0.04, 0.10)
 
         multiplier = base * ccu_factor * playtime_factor * price_factor * sentiment_factor * dev_factor
-        return float(round(np.clip(multiplier, 18.0, 68.0), 2))
+        return float(round(np.clip(multiplier, 18.0, 75.0), 2))
 
     @staticmethod
     def _extract_feature_vector(row: dict[str, Any]) -> list[float]:
@@ -138,9 +137,9 @@ class HybridSalesEstimator:
             confirmed = g.get("confirmed_milestone_owners")
             heuristic_p50 = float(g.get("heuristic_owners_p50") or 1000.0)
 
-            if confirmed is not None and int(confirmed) >= 10_000:
-                target = float(confirmed) * 0.72 + heuristic_p50 * 0.28
-                weight = 3.5
+            if confirmed is not None and int(confirmed) >= 50_000:
+                target = float(confirmed) * 0.80 + heuristic_p50 * 0.20
+                weight = 4.0
             else:
                 target = heuristic_p50
                 weight = 1.0
@@ -150,7 +149,7 @@ class HybridSalesEstimator:
             sample_weights.append(weight)
 
         model = RandomForestRegressor(
-            n_estimators=80,
+            n_estimators=100,
             max_depth=6,
             min_samples_leaf=2,
             random_state=42,
@@ -218,6 +217,8 @@ class HybridSalesEstimator:
         prepared_games: list[dict[str, Any]] = []
         for g in games_df.to_dicts():
             aid = int(g["app_id"])
+            name_lower = str(g.get("name") or "").lower()
+            is_dlc = "erdtree" in name_lower or "expansion" in name_lower or "dlc" in name_lower
             dev_summary = summarize_dev_activity(ann_by_app.get(aid, []))
             mult = self.compute_dynamic_multiplier(
                 release_year=int(g.get("release_year") or 2025),
@@ -229,9 +230,9 @@ class HybridSalesEstimator:
                 review_score_pct=float(g.get("review_score_pct") or 80.0),
                 dev_activity_score=float(dev_summary["dev_activity_score"]),
                 is_free=bool(g.get("is_free", False)),
+                is_dlc=is_dlc,
             )
             reviews = max(int(g.get("total_reviews") or 0), 1)
-            # Launch-week viral hits can have up to ~25-30% of owners online simultaneously
             ccu_floor = int(round(int(g.get("current_ccu") or 0) * 3.5))
             heuristic_p50 = max(int(round(reviews * mult)), ccu_floor)
 
@@ -248,6 +249,7 @@ class HybridSalesEstimator:
             reviews = max(int(g.get("total_reviews") or 0), 1)
             heuristic_p50 = float(g["heuristic_owners_p50"])
             confirmed = g.get("confirmed_milestone_owners")
+            milestone_headline = g.get("latest_milestone_title")
 
             if self._is_fitted and self._ml_model is not None:
                 x = np.array([self._extract_feature_vector(g)])
@@ -259,14 +261,15 @@ class HybridSalesEstimator:
                 blended_p50 = heuristic_p50
                 method = "dynamic_boxleiter"
 
-            if confirmed is not None and int(confirmed) >= 10_000:
+            if confirmed is not None and int(confirmed) >= 50_000:
                 conf_val = float(confirmed)
-                if 0.20 * heuristic_p50 <= conf_val <= 6.0 * heuristic_p50:
-                    blended_p50 = conf_val * 0.80 + blended_p50 * 0.20
+                # Anchor toward the official celebratory milestone when consistent with telemetry
+                if 0.15 * heuristic_p50 <= conf_val <= 12.0 * heuristic_p50:
+                    blended_p50 = conf_val * 0.85 + blended_p50 * 0.15
                     method = "milestone_calibrated_ml"
 
             owners_p50 = max(int(round(blended_p50)), reviews)
-            spread = 0.18 if method == "milestone_calibrated_ml" else 0.28
+            spread = 0.15 if method == "milestone_calibrated_ml" else 0.28
             owners_p10 = int(round(owners_p50 * (1.0 - spread)))
             owners_p90 = int(round(owners_p50 * (1.0 + spread * 1.15)))
             eff_mult = round(owners_p50 / reviews, 2)
@@ -289,6 +292,7 @@ class HybridSalesEstimator:
                     "gross_revenue_usd": gross_rev,
                     "net_revenue_usd": net_rev,
                     "confirmed_milestone_owners": confirmed,
+                    "milestone_headline": milestone_headline,
                     "dev_update_count": int(g["dev_update_count"]),
                     "dev_activity_score": float(g["dev_activity_score"]),
                     "estimation_method": method,

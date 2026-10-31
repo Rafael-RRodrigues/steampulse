@@ -33,6 +33,30 @@ def test_extract_milestone_from_text() -> None:
     assert val3 == 2_000_000
     assert kind3 == "players_reached"
 
+    # Elden Ring celebratory lore-noun post
+    val_er, kind_er = extract_milestone_from_text(
+        "30 Million Tarnished",
+        "Dearest Tarnished, we are profoundly thankful for your lasting devotion.",
+    )
+    assert val_er == 30_000_000
+    assert kind_er == "players_reached"
+
+    # Shadow of the Erdtree DLC milestone post
+    val_dlc, kind_dlc = extract_milestone_from_text(
+        "5 Million Tarnished in the Realm of Shadow",
+        "To the many who tread the path left by Kindly Miquella, we extend our heartfelt gratitude.",
+    )
+    assert val_dlc == 5_000_000
+    assert kind_dlc == "dlc_milestone"
+
+    # Elden Ring Nightreign milestone post
+    val_nr, kind_nr = extract_milestone_from_text(
+        "ELDEN RING NIGHTREIGN - 3.5 million Nightfarers",
+        "On the dawn of the fifth day, 3.5 million Nightfarers took up arms against the Night. Thank you for your support.",
+    )
+    assert val_nr == 3_500_000
+    assert kind_nr == "players_reached"
+
     # Ignore tiny in-game numbers
     val_none, _ = extract_milestone_from_text("Fixed a bug where 50 copies of an item dropped.")
     assert val_none is None

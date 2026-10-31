@@ -312,6 +312,8 @@ def main() -> None:
             "estimated_owners_p10",
             "estimated_owners_p50",
             "estimated_owners_p90",
+            "confirmed_milestone_owners",
+            "milestone_headline",
             "effective_multiplier",
             "net_revenue_usd",
             "dev_update_count",
@@ -320,6 +322,29 @@ def main() -> None:
         ]
         avail_cols = [c for c in display_cols if c in games_pd.columns]
         st.dataframe(games_pd[avail_cols], use_container_width=True, hide_index=True)
+
+        st.divider()
+        st.subheader("🎉 Official Celebratory Sales & Player Milestones (Extracted from `ISteamNews`)")
+        milestone_anns = (
+            anns_df.filter(pl.col("extracted_sales_milestone").is_not_null())
+            .join(games_df.select(["app_id", "name"]), on="app_id", how="inner")
+            .sort(["extracted_sales_milestone", "published_at"], descending=[True, True])
+        )
+        if not milestone_anns.is_empty():
+            st.dataframe(
+                milestone_anns.select(
+                    [
+                        "name",
+                        "extracted_sales_milestone",
+                        "extracted_milestone_kind",
+                        "title",
+                        "published_at",
+                        "feedlabel",
+                    ]
+                ).to_pandas(),
+                use_container_width=True,
+                hide_index=True,
+            )
 
         st.divider()
         st.subheader("📢 Game Deep-Dive & Developer Announcements Inspector")

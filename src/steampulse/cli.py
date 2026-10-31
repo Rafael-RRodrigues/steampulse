@@ -192,6 +192,36 @@ def analyze_cmd(
                 str(r["top_example_games"])[:48],
             )
         console.print(syn_table)
+        console.print()
+
+    # 4. Celebratory Sales & Player Milestones Table
+    import polars as pl
+    milestone_posts = (
+        anns_df.filter(pl.col("extracted_sales_milestone").is_not_null())
+        .join(games_df.select(["app_id", "name"]), on="app_id", how="inner")
+        .sort(["extracted_sales_milestone", "published_at"], descending=[True, True])
+    )
+    if not milestone_posts.is_empty():
+        ms_table = Table(
+            title="Verified Celebratory Sales & Player Milestones (ISteamNews Official Ground-Truth)",
+            header_style="bold yellow",
+        )
+        ms_table.add_column("Game / Expansion", style="bold white")
+        ms_table.add_column("Confirmed Milestone", justify="right", style="bold green")
+        ms_table.add_column("Kind", justify="center", style="cyan")
+        ms_table.add_column("Published Date", justify="center", style="dim")
+        ms_table.add_column("Official Announcement Title", style="yellow")
+
+        for r in milestone_posts.head(25).to_dicts():
+            dt_str = str(r.get("published_at") or "")[:10]
+            ms_table.add_row(
+                str(r["name"])[:32],
+                f"{int(r['extracted_sales_milestone']):,}",
+                str(r.get("extracted_milestone_kind") or "milestone"),
+                dt_str,
+                str(r["title"])[:64],
+            )
+        console.print(ms_table)
 
 
 @app.command("simulate")

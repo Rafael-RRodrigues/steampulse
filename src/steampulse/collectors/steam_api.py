@@ -1,4 +1,4 @@
-"""Asynchronous client for official Valve Steam Store, Reviews, UserStats (CCU), and News APIs."""
+"""Asynchronous client for official Valve Steam Store, Review Histograms, UserStats (CCU), and News APIs."""
 
 from __future__ import annotations
 
@@ -12,15 +12,14 @@ import httpx
 
 from steampulse.analytics.milestone_extractor import analyze_announcement
 from steampulse.config import (
-    STEAM_APPREVIEWS_URL,
     STEAM_CURRENT_PLAYERS_URL,
     STEAM_NEWS_URL,
     STEAM_POPULAR_TAGS_URL,
+    STEAM_REVIEW_HISTOGRAM_URL,
     STEAM_SEARCH_RESULTS_URL,
     STEAM_STORE_APPDETAILS_URL,
 )
 
-_ROW_SPLIT_RE = re.compile(r'<a\s+href="https://store\.steampowered\.com/app/[^"]+"[^>]*>', re.DOTALL)
 _APPID_RE = re.compile(r'data-ds-appid="(\d+)')
 _TAGIDS_RE = re.compile(r'data-ds-tagids="(\[[0-9,\s]+\])"')
 _TITLE_RE = re.compile(r'<span class="title">(.*?)</span>', re.DOTALL)
@@ -33,6 +32,7 @@ _TOOLTIP_REVIEWS_RE = re.compile(
 _PRICE_FINAL_RE = re.compile(r'data-price-final="(\d+)"')
 _DISCOUNT_RE = re.compile(r'data-discount="(\d+)"')
 _YEAR_RE = re.compile(r"\b(19\d\d|20\d\d)\b")
+_CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 
 
 def _extract_year(date_str: str, default_year: int = 2026) -> int:
@@ -44,7 +44,7 @@ def _extract_year(date_str: str, default_year: int = 2026) -> int:
 
 
 class SteamAPIClient:
-    """Async client for querying Steam Store Top Sellers, Reviews, CCU, and Developer News."""
+    """Async client for querying Steam Store Top Sellers, Review Histograms, CCU, and Developer News."""
 
     def __init__(self, timeout: float = 15.0) -> None:
         self.timeout = timeout
@@ -99,7 +99,6 @@ class SteamAPIClient:
             if not results_html:
                 break
 
-            # Split each <a ... class="search_result_row"> block
             parts = results_html.split('<a href="https://store.steampowered.com/')
             for part in parts[1:]:
                 block = '<a href="https://store.steampowered.com/' + part
@@ -120,12 +119,10 @@ class SteamAPIClient:
                 price_m = _PRICE_FINAL_RE.search(block)
                 price_cents = int(price_m.group(1)) if price_m else 0
                 price_usd = round(price_cents / 100.0, 2)
-                is_free = price_cents == 0
 
                 disc_m = _DISCOUNT_RE.search(block)
                 discount_pct = int(disc_m.group(1)) if disc_m else 0
 
-                # Extract review summary from tooltip if present
                 rev_m = _TOOLTIP_REVIEWS_RE.search(block)
                 if rev_m:
                     score_pct = float(rev_m.group(1))
@@ -138,7 +135,6 @@ class SteamAPIClient:
                     pos_reviews = 0
                     neg_reviews = 0
 
-                # Platforms
                 platforms = []
                 if "platform_img win" in block:
                     platforms.append("Windows")
@@ -149,7 +145,6 @@ class SteamAPIClient:
                 if not platforms:
                     platforms.append("Windows")
 
-                # Tags from data-ds-tagids
                 tag_names: list[str] = []
                 tagids_m = _TAGIDS_RE.search(block)
                 if tagids_m:
@@ -162,6 +157,9 @@ class SteamAPIClient:
                     except Exception:
                         pass
 
+                # Identify Free-to-Play titles accurately even if a paid Prime/Upgrade package exists
+                is_free = price_cents == 0 or ("Free to Play" in tag_names[:5])
+
                 seen_app_ids.add(app_id)
                 rank = len(collected) + 1
                 collected.append(
@@ -173,7 +171,7 @@ class SteamAPIClient:
                         "publisher": "Steam Publisher",
                         "release_date": release_date,
                         "release_year": release_year,
-                        "price_usd": price_usd,
+                        "price_usd": 0.0 if is_free else price_usd,
                         "discount_pct": discount_pct,
                         "is_free": is_free,
                         "positive_reviews": pos_reviews,
@@ -187,6 +185,7 @@ class SteamAPIClient:
                         "platforms": ", ".join(platforms),
                         "genres": ", ".join(tag_names[:3]),
                         "initial_tags": tag_names,
+                        "is_dlc": False,
                         "data_source": "steam_top_sellers",
                     }
                 )
@@ -197,24 +196,23 @@ class SteamAPIClient:
 
         return collected
 
-    async def fetch_global_reviews(
+    async def fetch_review_histogram(
         self, client: httpx.AsyncClient, app_id: int
     ) -> dict[str, Any]:
-        """Fetch global all-language review counts from the official Steam appreviews endpoint."""
-        url = STEAM_APPREVIEWS_URL.format(app_id=app_id)
-        params = {
-            "json": "1",
-            "language": "all",
-            "purchase_type": "all",
-            "num_per_page": "0",
-        }
+        """
+        Fetch verified all-time global review totals from Steam's appreviewhistogram endpoint.
+        Works reliably without age-gate redirects for both standalone games and DLCs.
+        """
+        url = STEAM_REVIEW_HISTOGRAM_URL.format(app_id=app_id)
         try:
-            resp = await client.get(url, params=params, timeout=self.timeout)
+            resp = await client.get(url, params={"l": "english"}, timeout=self.timeout)
             resp.raise_for_status()
-            summary = resp.json().get("query_summary", {})
-            pos = int(summary.get("total_positive") or 0)
-            neg = int(summary.get("total_negative") or 0)
-            tot = int(summary.get("total_reviews") or (pos + neg))
+            rollups = resp.json().get("results", {}).get("rollups", [])
+            if not rollups:
+                return {}
+            pos = sum(int(r.get("recommendations_up") or 0) for r in rollups)
+            neg = sum(int(r.get("recommendations_down") or 0) for r in rollups)
+            tot = pos + neg
             score = round((pos / tot) * 100.0, 2) if tot > 0 else 0.0
             return {
                 "positive_reviews": pos,
@@ -240,38 +238,58 @@ class SteamAPIClient:
             return 0
 
     async def fetch_dev_announcements(
-        self, client: httpx.AsyncClient, app_id: int, count: int = 8
+        self,
+        client: httpx.AsyncClient,
+        app_id: int,
+        max_keep: int = 15,
+        is_dlc: bool = False,
     ) -> list[dict[str, Any]]:
         """
-        Fetch recent official developer announcements and patch notes from ISteamNews in English.
-        Excludes non-English syndicated RSS feeds (such as PlayGround.ru / Gamemag.ru).
+        Fetch the full history (up to 100 posts, untruncated `maxlength=0`) of official
+        developer announcements (`feeds=steam_community_announcements`) from ISteamNews.
+        Retains ALL celebratory sales/player milestone posts across the game's history
+        plus the most recent updates/patches.
         """
-        params = {
+        params: dict[str, str] = {
             "appid": str(app_id),
-            "count": str(max(count * 3, 25)),
-            "maxlength": "900",
+            "count": "100",
+            "maxlength": "0",
             "format": "json",
         }
-        cyrillic_re = re.compile(r"[\u0400-\u04FF]")
+        if not is_dlc:
+            params["feeds"] = "steam_community_announcements"
+
         try:
             resp = await client.get(STEAM_NEWS_URL, params=params, timeout=self.timeout)
             resp.raise_for_status()
             newsitems = resp.json().get("appnews", {}).get("newsitems", [])
 
-            official_items: list[dict[str, Any]] = []
-            fallback_en_items: list[dict[str, Any]] = []
+            # If an app (such as a DLC) has 0 community announcements, fallback to unfiltered English press
+            if not newsitems and not is_dlc:
+                fallback_params = {
+                    "appid": str(app_id),
+                    "count": "50",
+                    "maxlength": "0",
+                    "format": "json",
+                }
+                resp2 = await client.get(
+                    STEAM_NEWS_URL, params=fallback_params, timeout=self.timeout
+                )
+                if resp2.status_code == 200:
+                    newsitems = resp2.json().get("appnews", {}).get("newsitems", [])
+
+            milestone_items: list[dict[str, Any]] = []
+            regular_items: list[dict[str, Any]] = []
 
             for item in newsitems:
                 title = str(item.get("title") or "")
                 contents = str(item.get("contents") or "")
                 feedlabel = str(item.get("feedlabel") or "Community Announcements")
-                feedname = str(item.get("feedname") or "")
 
-                # Skip Russian / Cyrillic external syndication feeds
                 if (
-                    cyrillic_re.search(title)
-                    or cyrillic_re.search(feedlabel)
-                    or cyrillic_re.search(contents[:300])
+                    _CYRILLIC_RE.search(title)
+                    or _CYRILLIC_RE.search(feedlabel)
+                    or _CYRILLIC_RE.search(contents[:300])
                 ):
                     continue
 
@@ -285,18 +303,26 @@ class SteamAPIClient:
                     "gid": str(item.get("gid") or f"{app_id}_{ts}"),
                     "app_id": app_id,
                     "title": title,
-                    "contents": contents,
+                    "contents": contents[:1500],
                     "published_at": dt,
                     "feedlabel": feedlabel,
                 }
-                enriched = analyze_announcement(raw)
-                if feedname == "steam_community_announcements" or feedlabel == "Community Announcements":
-                    official_items.append(enriched)
+                enriched = analyze_announcement(raw, is_dlc_app=is_dlc)
+                if enriched.get("extracted_sales_milestone") is not None:
+                    milestone_items.append(enriched)
                 else:
-                    fallback_en_items.append(enriched)
+                    regular_items.append(enriched)
 
-            combined = official_items + fallback_en_items
-            return combined[:count]
+            # Always preserve every milestone post found in the 100-post history + recent updates
+            seen_gids = {m["gid"] for m in milestone_items}
+            combined = list(milestone_items)
+            for reg in regular_items:
+                if len(combined) >= max(max_keep, len(milestone_items) + 5):
+                    break
+                if reg["gid"] not in seen_gids:
+                    combined.append(reg)
+
+            return combined
         except Exception:
             return []
 
@@ -315,21 +341,28 @@ class SteamAPIClient:
             if not payload.get("success"):
                 return {}
             data = payload.get("data", {})
+            app_type = str(data.get("type") or "game").lower()
             devs = ", ".join(data.get("developers") or []) or "Unknown"
             pubs = ", ".join(data.get("publishers") or []) or "Unknown"
-            genres = ", ".join(g.get("description", "") for g in (data.get("genres") or []) if g.get("description"))
+            genres = ", ".join(
+                g.get("description", "")
+                for g in (data.get("genres") or [])
+                if g.get("description")
+            )
             price_overview = data.get("price_overview") or {}
             price_usd = round(int(price_overview.get("final", 0)) / 100.0, 2)
             discount_pct = int(price_overview.get("discount_percent", 0))
             rel_date = str((data.get("release_date") or {}).get("date") or "2026")
+            is_free = bool(data.get("is_free", False))
             return {
                 "name": str(data.get("name") or f"App {app_id}"),
+                "is_dlc": app_type == "dlc",
                 "developer": devs,
                 "publisher": pubs,
                 "genres": genres,
-                "price_usd": price_usd,
+                "price_usd": 0.0 if is_free else price_usd,
                 "discount_pct": discount_pct,
-                "is_free": bool(data.get("is_free", False)),
+                "is_free": is_free,
                 "release_date": rel_date,
                 "release_year": _extract_year(rel_date, 2026),
             }

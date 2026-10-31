@@ -1,4 +1,4 @@
-"""End-to-end asynchronous data collection and enrichment pipeline for Steam Top Sellers."""
+"""End-to-end high-confidence asynchronous data collection and enrichment pipeline."""
 
 from __future__ import annotations
 
@@ -10,30 +10,34 @@ import httpx
 from steampulse.analytics.sales_estimator import HybridSalesEstimator
 from steampulse.collectors.steam_api import SteamAPIClient
 from steampulse.collectors.steamspy_api import SteamSpyClient
+from steampulse.config import BENCHMARK_MILESTONE_APP_IDS
 from steampulse.storage.db import SteamPulseDB
 
 
-def _estimate_fallback_playtime_mins(tags: list[str], is_free: bool, price_usd: float) -> tuple[int, int]:
-    """
-    Provide realistic average and median playtime (in minutes) when SteamSpy has not yet
-    populated telemetry for newly released 2025/2026 titles, based on genre/mechanic tags.
-    """
+def _estimate_fallback_playtime_mins(
+    tags: list[str], is_free: bool, price_usd: float
+) -> tuple[int, int]:
+    """Provide genre-calibrated fallback playtime (in minutes) when SteamSpy telemetry is zero."""
     tag_set = {t.lower() for t in tags}
-    base_median = 420  # 7 hours baseline
+    base_median = 420
 
     if tag_set.intersection({"mmorpg", "mmo", "grand strategy", "4x", "automation", "colony sim"}):
         base_median = 1950
-    elif tag_set.intersection({"multiplayer", "co-op", "online co-op", "pvp", "fps", "extraction shooter", "battle royale"}):
+    elif tag_set.intersection(
+        {"multiplayer", "co-op", "online co-op", "pvp", "fps", "extraction shooter", "battle royale"}
+    ):
         base_median = 1320
-    elif tag_set.intersection({"rpg", "open world", "survival", "crafting", "sandbox", "strategy", "roguelike", "roguelite", "deckbuilding"}):
-        base_median = 1080
+    elif tag_set.intersection(
+        {"rpg", "action rpg", "souls-like", "open world", "survival", "crafting", "sandbox", "strategy", "roguelike", "deckbuilding"}
+    ):
+        base_median = 1380
     elif tag_set.intersection({"simulation", "management", "building", "farming sim", "sports"}):
         base_median = 900
     elif tag_set.intersection({"puzzle", "visual novel", "walking simulator", "short", "horror"}):
         base_median = 310
 
-    if price_usd >= 49.99:
-        base_median = int(base_median * 1.35)
+    if price_usd >= 39.99:
+        base_median = int(base_median * 1.40)
     elif is_free:
         base_median = int(base_median * 0.85)
 
@@ -42,7 +46,7 @@ def _estimate_fallback_playtime_mins(tags: list[str], is_free: bool, price_usd: 
 
 
 class CollectionPipeline:
-    """Orchestrates live collection of Steam Top Sellers, CCU, Reviews, News, and Tags."""
+    """Orchestrates high-confidence live collection of Steam Top Sellers, Benchmark Titles, Reviews, CCU, News, and Tags."""
 
     def __init__(self, db: SteamPulseDB | None = None) -> None:
         self.db = db or SteamPulseDB()
@@ -57,52 +61,63 @@ class CollectionPipeline:
         sem_spy: asyncio.Semaphore,
         game: dict[str, Any],
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-        """Concurrently enrich a game with global reviews, live CCU, dev news, and SteamSpy data."""
+        """Concurrently enrich a game with verified review histograms, live CCU, 100-post dev news, and SteamSpy telemetry."""
         app_id = int(game["app_id"])
+        is_dlc = bool(game.get("is_dlc", False))
 
         async with sem_steam:
-            reviews_task = self.steam_client.fetch_global_reviews(client, app_id)
+            hist_task = self.steam_client.fetch_review_histogram(client, app_id)
             ccu_task = self.steam_client.fetch_current_ccu(client, app_id)
-            news_task = self.steam_client.fetch_dev_announcements(client, app_id, count=8)
-            reviews_data, live_ccu, announcements = await asyncio.gather(
-                reviews_task, ccu_task, news_task
+            news_task = self.steam_client.fetch_dev_announcements(
+                client, app_id, max_keep=15, is_dlc=is_dlc
+            )
+            hist_reviews, live_ccu, announcements = await asyncio.gather(
+                hist_task, ccu_task, news_task
             )
 
         async with sem_spy:
             spy_data = await self.steamspy_client.fetch_app_details(client, app_id)
+            await asyncio.sleep(0.12)
 
         enriched = dict(game)
+        enriched.pop("is_dlc", None)
         initial_tags: list[str] = list(enriched.pop("initial_tags", []))
 
-        # Update reviews if global reviews endpoint returned a larger/valid count
-        if reviews_data.get("total_reviews", 0) > enriched.get("total_reviews", 0):
-            enriched["positive_reviews"] = reviews_data["positive_reviews"]
-            enriched["negative_reviews"] = reviews_data["negative_reviews"]
-            enriched["total_reviews"] = reviews_data["total_reviews"]
-            enriched["review_score_pct"] = reviews_data["review_score_pct"]
-        elif enriched.get("total_reviews", 0) == 0 and spy_data:
-            spy_pos = int(spy_data.get("positive_reviews") or 0)
-            spy_neg = int(spy_data.get("negative_reviews") or 0)
-            if spy_pos + spy_neg > 0:
-                enriched["positive_reviews"] = spy_pos
-                enriched["negative_reviews"] = spy_neg
-                enriched["total_reviews"] = spy_pos + spy_neg
-                enriched["review_score_pct"] = round(
-                    (spy_pos / (spy_pos + spy_neg)) * 100.0, 2
-                )
+        # Select the most complete verified global review count across Histogram, SteamSpy, and Store Tooltip
+        hist_tot = int(hist_reviews.get("total_reviews") or 0)
+        spy_tot = int(spy_data.get("total_reviews") or 0)
+        tooltip_tot = int(enriched.get("total_reviews") or 0)
 
-        # Update developer/publisher from SteamSpy if available
+        if spy_tot >= hist_tot and spy_tot >= tooltip_tot and spy_tot > 0:
+            pos = int(spy_data["positive_reviews"])
+            neg = int(spy_data["negative_reviews"])
+            tot = spy_tot
+            score = round((pos / tot) * 100.0, 2)
+        elif hist_tot >= tooltip_tot and hist_tot > 0:
+            pos = int(hist_reviews["positive_reviews"])
+            neg = int(hist_reviews["negative_reviews"])
+            tot = hist_tot
+            score = float(hist_reviews["review_score_pct"])
+        else:
+            pos = int(enriched.get("positive_reviews") or 0)
+            neg = int(enriched.get("negative_reviews") or 0)
+            tot = tooltip_tot
+            score = float(enriched.get("review_score_pct") or 0.0)
+
+        enriched["positive_reviews"] = pos
+        enriched["negative_reviews"] = neg
+        enriched["total_reviews"] = tot
+        enriched["review_score_pct"] = score
+
         if spy_data.get("developer"):
             enriched["developer"] = spy_data["developer"]
         if spy_data.get("publisher"):
             enriched["publisher"] = spy_data["publisher"]
 
-        # Update CCU and Peak CCU
         spy_ccu = int(spy_data.get("peak_ccu") or 0)
         enriched["current_ccu"] = live_ccu if live_ccu > 0 else spy_ccu
         enriched["peak_ccu"] = max(live_ccu, spy_ccu)
 
-        # Update Playtime
         avg_pt = int(spy_data.get("average_playtime_forever") or 0)
         med_pt = int(spy_data.get("median_playtime_forever") or 0)
         if med_pt <= 0:
@@ -114,10 +129,13 @@ class CollectionPipeline:
         enriched["average_playtime_forever"] = avg_pt
         enriched["median_playtime_forever"] = med_pt
 
-        # Build Tag list (prefer SteamSpy vote counts, merge with Steam Store tagids)
+        # Build Tag list (prefer SteamSpy vote counts, fallback to Steam Store tagids)
         tag_records: list[dict[str, Any]] = []
         spy_tags: dict[str, int] = spy_data.get("tags") or {}
         if spy_tags:
+            if "Free to Play" in list(spy_tags.keys())[:5]:
+                enriched["is_free"] = True
+                enriched["price_usd"] = 0.0
             total_votes = max(sum(spy_tags.values()), 1)
             for t_name, votes in list(spy_tags.items())[:12]:
                 tag_records.append(
@@ -129,6 +147,9 @@ class CollectionPipeline:
                     }
                 )
         else:
+            if "Free to Play" in initial_tags[:5]:
+                enriched["is_free"] = True
+                enriched["price_usd"] = 0.0
             n_tags = max(len(initial_tags), 1)
             for idx, t_name in enumerate(initial_tags[:10]):
                 synthetic_votes = max(100 - idx * 10, 10)
@@ -149,26 +170,68 @@ class CollectionPipeline:
     async def collect_top_sellers(
         self,
         limit: int = 100,
+        include_benchmarks: bool = True,
         progress_callback: Callable[[int, int, str], None] | None = None,
     ) -> dict[str, int]:
         """
-        Collect the top `limit` best-selling games on Steam, enrich them concurrently
-        with global reviews, live CCU, developer announcements, and tags, store in DuckDB,
-        and run the hybrid sales estimation model.
+        Collect the top `limit` best-selling games on Steam plus key milestone benchmark titles
+        (Elden Ring, Elden Ring Nightreign, Shadow of the Erdtree, Palworld, Enshrouded, KCD2, Balatro),
+        enrich with global review histograms, live CCU, 100-post developer announcements, and tags,
+        store in DuckDB, and run the hybrid sales estimation model.
         """
-        sem_steam = asyncio.Semaphore(15)
-        sem_spy = asyncio.Semaphore(6)
+        sem_steam = asyncio.Semaphore(14)
+        sem_spy = asyncio.Semaphore(4)
 
         async with httpx.AsyncClient(
             headers=self.steam_client.headers, follow_redirects=True
         ) as client:
             base_games = await self.steam_client.fetch_top_sellers(client, limit=limit)
-            total = len(base_games)
+            seen_ids = {int(g["app_id"]) for g in base_games}
 
+            # Ensure benchmark titles & expansions with major milestone announcements are included
+            if include_benchmarks:
+                for b_id in BENCHMARK_MILESTONE_APP_IDS:
+                    if b_id not in seen_ids:
+                        meta = await self.steam_client.fetch_app_store_details(client, b_id)
+                        if meta:
+                            seen_ids.add(b_id)
+                            base_games.append(
+                                {
+                                    "app_id": b_id,
+                                    "name": meta["name"],
+                                    "top_seller_rank": None,
+                                    "developer": meta["developer"],
+                                    "publisher": meta["publisher"],
+                                    "release_date": meta["release_date"],
+                                    "release_year": meta["release_year"],
+                                    "price_usd": meta["price_usd"],
+                                    "discount_pct": meta["discount_pct"],
+                                    "is_free": meta["is_free"],
+                                    "positive_reviews": 0,
+                                    "negative_reviews": 0,
+                                    "total_reviews": 0,
+                                    "review_score_pct": 0.0,
+                                    "current_ccu": 0,
+                                    "peak_ccu": 0,
+                                    "average_playtime_forever": 0,
+                                    "median_playtime_forever": 0,
+                                    "platforms": "Windows",
+                                    "genres": meta["genres"],
+                                    "initial_tags": [
+                                        t.strip()
+                                        for t in meta["genres"].split(",")
+                                        if t.strip()
+                                    ]
+                                    + (["Souls-like", "Action RPG"] if "elden ring" in meta["name"].lower() else []),
+                                    "is_dlc": bool(meta.get("is_dlc", False)),
+                                    "data_source": "milestone_benchmark",
+                                }
+                            )
+
+            total = len(base_games)
             enriched_games: list[dict[str, Any]] = []
             all_tags: list[dict[str, Any]] = []
             all_announcements: list[dict[str, Any]] = []
-
             completed = 0
 
             async def _worker(g: dict[str, Any]) -> None:
@@ -185,14 +248,13 @@ class CollectionPipeline:
 
             await asyncio.gather(*(_worker(g) for g in base_games))
 
-        # Sort by top_seller_rank before persisting
         enriched_games.sort(key=lambda x: int(x.get("top_seller_rank") or 9999))
 
+        self.db.reset_catalog()
         n_games = self.db.upsert_games(enriched_games)
         n_tags = self.db.upsert_tags(all_tags)
         n_anns = self.db.upsert_announcements(all_announcements)
 
-        # Compute and persist hybrid sales & revenue estimates
         games_df = self.db.fetch_games_df()
         anns_df = self.db.fetch_announcements_df()
         estimates = self.estimator.estimate_catalog(games_df, anns_df)
@@ -241,6 +303,7 @@ class CollectionPipeline:
                 "initial_tags": [
                     g.strip() for g in store_meta["genres"].split(",") if g.strip()
                 ],
+                "is_dlc": bool(store_meta.get("is_dlc", False)),
                 "data_source": "on_demand_lookup",
             }
 
