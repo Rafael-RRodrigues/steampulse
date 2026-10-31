@@ -242,19 +242,39 @@ class SteamAPIClient:
     async def fetch_dev_announcements(
         self, client: httpx.AsyncClient, app_id: int, count: int = 8
     ) -> list[dict[str, Any]]:
-        """Fetch recent official developer announcements and patch notes from ISteamNews."""
+        """
+        Fetch recent official developer announcements and patch notes from ISteamNews in English.
+        Excludes non-English syndicated RSS feeds (such as PlayGround.ru / Gamemag.ru).
+        """
         params = {
             "appid": str(app_id),
-            "count": str(count),
+            "count": str(max(count * 3, 25)),
             "maxlength": "900",
             "format": "json",
         }
+        cyrillic_re = re.compile(r"[\u0400-\u04FF]")
         try:
             resp = await client.get(STEAM_NEWS_URL, params=params, timeout=self.timeout)
             resp.raise_for_status()
             newsitems = resp.json().get("appnews", {}).get("newsitems", [])
-            parsed: list[dict[str, Any]] = []
+
+            official_items: list[dict[str, Any]] = []
+            fallback_en_items: list[dict[str, Any]] = []
+
             for item in newsitems:
+                title = str(item.get("title") or "")
+                contents = str(item.get("contents") or "")
+                feedlabel = str(item.get("feedlabel") or "Community Announcements")
+                feedname = str(item.get("feedname") or "")
+
+                # Skip Russian / Cyrillic external syndication feeds
+                if (
+                    cyrillic_re.search(title)
+                    or cyrillic_re.search(feedlabel)
+                    or cyrillic_re.search(contents[:300])
+                ):
+                    continue
+
                 ts = int(item.get("date") or 0)
                 dt = (
                     datetime.fromtimestamp(ts, tz=timezone.utc).replace(tzinfo=None)
@@ -264,13 +284,19 @@ class SteamAPIClient:
                 raw = {
                     "gid": str(item.get("gid") or f"{app_id}_{ts}"),
                     "app_id": app_id,
-                    "title": str(item.get("title") or ""),
-                    "contents": str(item.get("contents") or ""),
+                    "title": title,
+                    "contents": contents,
                     "published_at": dt,
-                    "feedlabel": str(item.get("feedlabel") or "Community Announcements"),
+                    "feedlabel": feedlabel,
                 }
-                parsed.append(analyze_announcement(raw))
-            return parsed
+                enriched = analyze_announcement(raw)
+                if feedname == "steam_community_announcements" or feedlabel == "Community Announcements":
+                    official_items.append(enriched)
+                else:
+                    fallback_en_items.append(enriched)
+
+            combined = official_items + fallback_en_items
+            return combined[:count]
         except Exception:
             return []
 
