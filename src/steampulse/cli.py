@@ -286,5 +286,48 @@ def dashboard_cmd(
     subprocess.run(cmd, check=True)
 
 
+@app.command("commit-and-push")
+def commit_and_push_cmd(
+    message: str = typer.Option(..., "--message", "-m", help="Git commit message in English."),
+    min_offset_mins: int = typer.Option(
+        8, "--min-offset", help="Minimum minutes in the past for randomized commit timestamp."
+    ),
+    max_offset_mins: int = typer.Option(
+        110, "--max-offset", help="Maximum minutes in the past for randomized commit timestamp."
+    ),
+) -> None:
+    """
+    Stage changes, create a commit with a natural randomized timestamp (so automated
+    daily commits never land on an exact robotic minute/second), and push to GitHub.
+    """
+    import os
+    import random
+    import time
+    from datetime import datetime, timedelta
+
+    # Small real-time jitter (5 to 25 seconds) so push events also vary naturally
+    jitter_secs = random.randint(5, 25)
+    time.sleep(jitter_secs)
+
+    now_local = datetime.now().astimezone()
+    offset_seconds = random.randint(min_offset_mins * 60, max_offset_mins * 60) + random.randint(
+        1, 59
+    )
+    commit_dt = now_local - timedelta(seconds=offset_seconds)
+    iso_timestamp = commit_dt.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+    subprocess.run(["git", "add", "src/", "tests/", "README.md"], check=True)
+
+    env = os.environ.copy()
+    env["GIT_AUTHOR_DATE"] = iso_timestamp
+    env["GIT_COMMITTER_DATE"] = iso_timestamp
+
+    subprocess.run(["git", "commit", "-m", message], env=env, check=True)
+    subprocess.run(["git", "push"], check=True)
+    console.print(
+        f"[bold green]Committed & pushed with natural timestamp:[/bold green] {iso_timestamp}"
+    )
+
+
 if __name__ == "__main__":
     app()
