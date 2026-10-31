@@ -10,6 +10,114 @@ import polars as pl
 
 from steampulse.analytics.sales_estimator import HybridSalesEstimator
 
+# Broad structural, camera, rating, or mood descriptors that are not standalone game genres/mechanics
+BROAD_DESCRIPTOR_TAGS: set[str] = {
+    "Singleplayer",
+    "Multiplayer",
+    "Action",
+    "Adventure",
+    "Casual",
+    "Indie",
+    "Simulation",
+    "Strategy",
+    "RPG",
+    "3D",
+    "2D",
+    "First-Person",
+    "Third Person",
+    "Top-Down",
+    "Isometric",
+    "Atmospheric",
+    "Great Soundtrack",
+    "Story Rich",
+    "Violent",
+    "Gore",
+    "Nudity",
+    "Sexual Content",
+    "Mature",
+    "Funny",
+    "Comedy",
+    "Dark",
+    "Colorful",
+    "Cute",
+    "Anime",
+    "Pixel Graphics",
+    "Realistic",
+    "Stylized",
+    "Cinematic",
+    "Character Customization",
+    "Female Protagonist",
+    "Controller",
+    "Early Access",
+    "Free to Play",
+    "Massively Multiplayer",
+    "Online Co-Op",
+    "Co-op",
+    "Local Co-Op",
+    "PvP",
+    "PvE",
+    "Team-Based",
+    "Competitive",
+    "Difficult",
+    "Relaxing",
+    "Family Friendly",
+    "Choices Matter",
+    "Multiple Endings",
+    "Open World",
+    "Exploration",
+    "Sci-fi",
+    "Fantasy",
+    "Dark Fantasy",
+    "Medieval",
+    "Post-apocalyptic",
+    "Cyberpunk",
+    "Military",
+    "War",
+    "Historical",
+    "Zombies",
+    "Horror",
+    "Psychological Horror",
+}
+
+# Purely redundant or non-mechanic tags to exclude when computing mechanic synergy pairs
+_SYNERGY_NOISE_TAGS: set[str] = {
+    "Singleplayer",
+    "Multiplayer",
+    "Action",
+    "Adventure",
+    "3D",
+    "2D",
+    "First-Person",
+    "Third Person",
+    "Atmospheric",
+    "Great Soundtrack",
+    "Violent",
+    "Gore",
+    "Nudity",
+    "Sexual Content",
+    "Mature",
+    "Character Customization",
+    "Female Protagonist",
+    "Controller",
+    "Early Access",
+    "Free to Play",
+    "Massively Multiplayer",
+}
+
+# Redundant synonyms that shouldn't be paired with each other (e.g., "FPS + Shooter")
+_REDUNDANT_PAIRS: set[tuple[str, str]] = {
+    ("FPS", "Shooter"),
+    ("Shooter", "Third-Person Shooter"),
+    ("FPS", "Third-Person Shooter"),
+    ("Action RPG", "RPG"),
+    ("JRPG", "RPG"),
+    ("Co-op", "Online Co-Op"),
+    ("Co-op", "Multiplayer"),
+    ("Multiplayer", "Online Co-Op"),
+    ("Horror", "Survival Horror"),
+    ("Roguelike", "Roguelite"),
+}
+
 
 class MarketTrendAnalyzer:
     """
@@ -22,14 +130,21 @@ class MarketTrendAnalyzer:
         enriched_games_df: pl.DataFrame,
         tags_df: pl.DataFrame,
         min_games: int = 3,
+        subgenres_only: bool = False,
     ) -> pl.DataFrame:
         """
         Compute supply, demand, revenue, retention, and Blue Ocean Score metrics per tag.
+        If `subgenres_only=True`, filters out generic structural/mood descriptors to focus
+        on specific game subgenres and mechanics.
         """
         if enriched_games_df.is_empty() or tags_df.is_empty():
             return pl.DataFrame()
 
-        joined = tags_df.join(enriched_games_df, on="app_id", how="inner")
+        filtered_tags = tags_df
+        if subgenres_only:
+            filtered_tags = tags_df.filter(~pl.col("tag").is_in(list(BROAD_DESCRIPTOR_TAGS)))
+
+        joined = filtered_tags.join(enriched_games_df, on="app_id", how="inner")
         if joined.is_empty():
             return pl.DataFrame()
 
@@ -37,19 +152,36 @@ class MarketTrendAnalyzer:
             joined.group_by("tag")
             .agg(
                 pl.len().alias("game_count"),
-                pl.col("release_year").filter(pl.col("release_year") >= 2025).len().alias("recent_releases_count"),
-                pl.col("estimated_owners_p50").median().round(0).cast(pl.Int64).alias("median_owners"),
-                pl.col("estimated_owners_p50").quantile(0.75).round(0).cast(pl.Int64).alias("p75_owners"),
-                pl.col("estimated_owners_p50").mean().round(0).cast(pl.Int64).alias("mean_owners"),
+                pl.col("release_year")
+                .filter(pl.col("release_year") >= 2025)
+                .len()
+                .alias("recent_releases_count"),
+                pl.col("estimated_owners_p50")
+                .median()
+                .round(0)
+                .cast(pl.Int64)
+                .alias("median_owners"),
+                pl.col("estimated_owners_p50")
+                .quantile(0.75)
+                .round(0)
+                .cast(pl.Int64)
+                .alias("p75_owners"),
+                pl.col("estimated_owners_p50")
+                .mean()
+                .round(0)
+                .cast(pl.Int64)
+                .alias("mean_owners"),
                 pl.col("net_revenue_usd").median().round(2).alias("median_net_revenue_usd"),
                 pl.col("net_revenue_usd").sum().round(2).alias("total_net_revenue_usd"),
                 pl.col("price_usd").median().round(2).alias("median_price_usd"),
                 pl.col("review_score_pct").median().round(1).alias("median_review_score"),
-                (pl.col("median_playtime_forever").median() / 60.0).round(1).alias("median_playtime_hours"),
+                (pl.col("median_playtime_forever").median() / 60.0)
+                .round(1)
+                .alias("median_playtime_hours"),
                 pl.col("current_ccu").mean().round(0).cast(pl.Int64).alias("avg_current_ccu"),
-                (
-                    (pl.col("estimated_owners_p50") >= 100_000).mean() * 100.0
-                ).round(1).alias("hit_rate_100k_pct"),
+                ((pl.col("estimated_owners_p50") >= 100_000).mean() * 100.0)
+                .round(1)
+                .alias("hit_rate_100k_pct"),
                 pl.col("dev_activity_score").median().round(1).alias("median_dev_activity"),
             )
             .filter(pl.col("game_count") >= min_games)
@@ -121,10 +253,7 @@ class MarketTrendAnalyzer:
         tags_df: pl.DataFrame,
         selected_tags: list[str] | None = None,
     ) -> pl.DataFrame:
-        """
-        Generate yearly time-series metrics per tag (release volume, median owners,
-        median net revenue, average CCU, and hit rate).
-        """
+        """Generate yearly time-series metrics per tag."""
         if enriched_games_df.is_empty() or tags_df.is_empty():
             return pl.DataFrame()
 
@@ -139,11 +268,17 @@ class MarketTrendAnalyzer:
             joined.group_by(["tag", "release_year"])
             .agg(
                 pl.len().alias("releases_count"),
-                pl.col("estimated_owners_p50").median().round(0).cast(pl.Int64).alias("median_owners"),
+                pl.col("estimated_owners_p50")
+                .median()
+                .round(0)
+                .cast(pl.Int64)
+                .alias("median_owners"),
                 pl.col("net_revenue_usd").median().round(2).alias("median_net_revenue_usd"),
                 pl.col("net_revenue_usd").sum().round(2).alias("total_net_revenue_usd"),
                 pl.col("current_ccu").mean().round(0).cast(pl.Int64).alias("avg_ccu"),
-                ((pl.col("estimated_owners_p50") >= 100_000).mean() * 100.0).round(1).alias("hit_rate_100k_pct"),
+                ((pl.col("estimated_owners_p50") >= 100_000).mean() * 100.0)
+                .round(1)
+                .alias("hit_rate_100k_pct"),
             )
             .sort(["tag", "release_year"])
         )
@@ -155,13 +290,14 @@ class MarketTrendAnalyzer:
         min_pair_count: int = 3,
     ) -> pl.DataFrame:
         """
-        Compute the Tag Synergy Matrix across tag pairs, measuring the statistical Lift
-        in median sales of the pair relative to the constituent single tags.
+        Compute the Tag Synergy Matrix across meaningful mechanic/genre tag pairs,
+        measuring the statistical Lift in median sales relative to single-tag baselines.
         """
         if enriched_games_df.is_empty() or tags_df.is_empty():
             return pl.DataFrame()
 
-        tag_trends = self.analyze_tag_trends(enriched_games_df, tags_df, min_games=2)
+        clean_tags_df = tags_df.filter(~pl.col("tag").is_in(list(_SYNERGY_NOISE_TAGS)))
+        tag_trends = self.analyze_tag_trends(enriched_games_df, clean_tags_df, min_games=2)
         if tag_trends.is_empty():
             return pl.DataFrame()
 
@@ -173,7 +309,7 @@ class MarketTrendAnalyzer:
             int(r["app_id"]): r for r in enriched_games_df.to_dicts()
         }
 
-        sorted_tags = tags_df.sort(["app_id", "votes"], descending=[False, True])
+        sorted_tags = clean_tags_df.sort(["app_id", "votes"], descending=[False, True])
         tags_by_app: dict[int, list[str]] = {}
         for row in sorted_tags.to_dicts():
             aid = int(row["app_id"])
@@ -189,6 +325,8 @@ class MarketTrendAnalyzer:
                 continue
             g_info = game_map[aid]
             for t1, t2 in combinations(sorted(t_list), 2):
+                if (t1, t2) in _REDUNDANT_PAIRS or (t2, t1) in _REDUNDANT_PAIRS:
+                    continue
                 pair_games.setdefault((t1, t2), []).append(g_info)
 
         records: list[dict[str, Any]] = []
@@ -245,10 +383,7 @@ class MarketTrendAnalyzer:
         target_review_score: float = 85.0,
         planned_updates_per_year: int = 6,
     ) -> dict[str, Any]:
-        """
-        Simulate expected sales percentiles and net revenue for a hypothetical new game
-        based on chosen tags, price point, target review score, and dev update cadence.
-        """
+        """Simulate expected sales percentiles and net revenue for a hypothetical new game."""
         if enriched_games_df.is_empty() or tags_df.is_empty() or not selected_tags:
             return {}
 
@@ -274,7 +409,9 @@ class MarketTrendAnalyzer:
             comparable_games = enriched_games_df.to_dicts()
             weights = [1.0] * len(comparable_games)
 
-        owners_arr = np.array([float(g["estimated_owners_p50"] or 10_000) for g in comparable_games])
+        owners_arr = np.array(
+            [float(g["estimated_owners_p50"] or 10_000) for g in comparable_games]
+        )
         w_arr = np.array(weights) / np.sum(weights)
 
         sort_idx = np.argsort(owners_arr)
@@ -301,7 +438,9 @@ class MarketTrendAnalyzer:
         sim_p90 = int(round(base_p90 * total_modifier))
 
         _, net_p25 = HybridSalesEstimator.compute_revenues(sim_p25, price_usd, release_year=2026)
-        gross_p50, net_p50 = HybridSalesEstimator.compute_revenues(sim_p50, price_usd, release_year=2026)
+        gross_p50, net_p50 = HybridSalesEstimator.compute_revenues(
+            sim_p50, price_usd, release_year=2026
+        )
         _, net_p75 = HybridSalesEstimator.compute_revenues(sim_p75, price_usd, release_year=2026)
         _, net_p90 = HybridSalesEstimator.compute_revenues(sim_p90, price_usd, release_year=2026)
 
@@ -331,7 +470,10 @@ class MarketTrendAnalyzer:
 
         top_comparables = sorted(
             comparable_games,
-            key=lambda x: (int(x.get("matching_tags_count", 0)), int(x.get("estimated_owners_p50") or 0)),
+            key=lambda x: (
+                int(x.get("matching_tags_count", 0)),
+                int(x.get("estimated_owners_p50") or 0),
+            ),
             reverse=True,
         )[:8]
 
