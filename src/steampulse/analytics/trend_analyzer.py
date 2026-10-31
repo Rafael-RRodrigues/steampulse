@@ -283,6 +283,47 @@ class MarketTrendAnalyzer:
             .sort(["tag", "release_year"])
         )
 
+    def analyze_price_brackets(self, enriched_games_df: pl.DataFrame) -> pl.DataFrame:
+        """
+        Evaluate sales volume, net revenue, playtime retention, and review sentiment
+        across strategic pricing tiers (Free-to-Play, Budget <$15, Mid-Tier $15-$29, AA $30-$49, AAA $50+).
+        """
+        if enriched_games_df.is_empty():
+            return pl.DataFrame()
+
+        with_bracket = enriched_games_df.with_columns(
+            pl.when(pl.col("is_free") | (pl.col("price_usd") <= 0.0))
+            .then(pl.lit("1. Free-to-Play ($0)"))
+            .when(pl.col("price_usd") < 15.0)
+            .then(pl.lit("2. Indie / Budget (<$15)"))
+            .when(pl.col("price_usd") < 30.0)
+            .then(pl.lit("3. Mid-Tier ($15–$29.99)"))
+            .when(pl.col("price_usd") < 50.0)
+            .then(pl.lit("4. AA Tier ($30–$49.99)"))
+            .otherwise(pl.lit("5. AAA Full Price ($50+)"))
+            .alias("price_bracket")
+        )
+
+        return (
+            with_bracket.group_by("price_bracket")
+            .agg(
+                pl.len().alias("game_count"),
+                pl.col("estimated_owners_p50")
+                .median()
+                .round(0)
+                .cast(pl.Int64)
+                .alias("median_owners"),
+                pl.col("net_revenue_usd").median().round(2).alias("median_net_revenue_usd"),
+                pl.col("net_revenue_usd").sum().round(2).alias("total_net_revenue_usd"),
+                pl.col("review_score_pct").median().round(1).alias("median_review_score"),
+                (pl.col("median_playtime_forever").median() / 60.0)
+                .round(1)
+                .alias("median_playtime_hours"),
+                pl.col("current_ccu").mean().round(0).cast(pl.Int64).alias("avg_current_ccu"),
+            )
+            .sort("price_bracket")
+        )
+
     def analyze_tag_synergies(
         self,
         enriched_games_df: pl.DataFrame,

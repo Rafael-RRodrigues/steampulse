@@ -658,6 +658,58 @@ def main() -> None:
                 },
             )
 
+            st.divider()
+            st.markdown("#### 💵 Price Bracket & Revenue Elasticity Breakdown")
+            brackets_df = analyzer.analyze_price_brackets(games_df)
+            if not brackets_df.is_empty():
+                b_pd = brackets_df.to_pandas()
+                pb1, pb2 = st.columns([1.1, 1.2])
+                with pb1:
+                    fig_pb = px.bar(
+                        b_pd,
+                        x="price_bracket",
+                        y="median_net_revenue_usd",
+                        color="median_owners",
+                        color_continuous_scale="Blues",
+                        title="Median Net Developer Revenue by Price Bracket (USD)",
+                        labels={
+                            "price_bracket": "Price Tier",
+                            "median_net_revenue_usd": "Median Net Revenue ($)",
+                            "median_owners": "Median Sales",
+                        },
+                    )
+                    fig_pb.update_layout(height=340, margin=dict(l=10, r=10, t=40, b=10))
+                    st.plotly_chart(fig_pb, use_container_width=True)
+                with pb2:
+                    st.dataframe(
+                        brackets_df.select(
+                            [
+                                pl.col("price_bracket").alias("Price Tier"),
+                                pl.col("game_count").alias("Games"),
+                                pl.col("median_owners").alias("Median Sales (P50)"),
+                                pl.col("median_net_revenue_usd").alias("Median Net Revenue"),
+                                pl.col("median_playtime_hours").alias("Median Playtime (h)"),
+                                pl.col("median_review_score").alias("Median Review %"),
+                            ]
+                        ).to_pandas(),
+                        use_container_width=True,
+                        hide_index=True,
+                        column_config={
+                            "Median Sales (P50)": st.column_config.NumberColumn(
+                                "Median Sales", format="%d"
+                            ),
+                            "Median Net Revenue": st.column_config.NumberColumn(
+                                "Median Net Revenue", format="$%d"
+                            ),
+                            "Median Playtime (h)": st.column_config.NumberColumn(
+                                "Median Playtime", format="%.1f h"
+                            ),
+                            "Median Review %": st.column_config.NumberColumn(
+                                "Median Score", format="%.1f%%"
+                            ),
+                        },
+                    )
+
     # =========================================================================
     # TAB 4: NEW GAME MARKET SIMULATOR
     # =========================================================================

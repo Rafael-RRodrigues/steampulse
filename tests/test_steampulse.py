@@ -160,3 +160,7 @@ def test_end_to_end_db_estimator_and_trends(tmp_path: Path) -> None:
     )
     assert sim["owners_p50"] > 0
     assert sim["net_revenue_p50_usd"] > 0
+
+    brackets_df = analyzer.analyze_price_brackets(enriched_df)
+    assert not brackets_df.is_empty()
+    assert "price_bracket" in brackets_df.columns
