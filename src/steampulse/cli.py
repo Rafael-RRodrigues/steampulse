@@ -1,0 +1,260 @@
+"""Command-line interface (CLI) for SteamPulse built with Typer and Rich."""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import sys
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
+from rich.table import Table
+
+from steampulse.analytics.sales_estimator import HybridSalesEstimator
+from steampulse.analytics.trend_analyzer import MarketTrendAnalyzer
+from steampulse.collectors.pipeline import CollectionPipeline
+from steampulse.config import DEFAULT_DB_PATH
+from steampulse.storage.db import SteamPulseDB
+
+app = typer.Typer(
+    name="steampulse",
+    help="SteamPulse: Steam Market Intelligence, Hybrid Sales Estimation, and Genre Trend Analysis CLI.",
+    add_completion=False,
+)
+console = Console()
+
+
+@app.command("collect")
+def collect_cmd(
+    limit: int = typer.Option(
+        100, "--limit", "-n", help="Number of top-selling Steam games to collect."
+    ),
+    db_path: Path = typer.Option(
+        DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
+    ),
+) -> None:
+    """Collect the Top N best-selling games on Steam and enrich with CCU, Reviews, News, and Tags."""
+    db = SteamPulseDB(db_path=db_path)
+    pipeline = CollectionPipeline(db=db)
+
+    console.print(
+        Panel.fit(
+            f"[bold cyan]SteamPulse Live Collector[/bold cyan]\n"
+            f"Fetching Top [bold yellow]{limit}[/bold yellow] Steam Top Sellers + CCU + Reviews + Developer News...",
+            border_style="cyan",
+        )
+    )
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TextColumn("[bold green]{task.completed}/{task.total}[/bold green]"),
+        console=console,
+    ) as progress:
+        task_id = progress.add_task("Enriching games...", total=limit)
+
+        def _on_progress(done: int, total: int, name: str) -> None:
+            progress.update(
+                task_id,
+                completed=done,
+                total=total,
+                description=f"Enriched [bold]{name[:36]}[/bold]",
+            )
+
+        summary = asyncio.run(
+            pipeline.collect_top_sellers(limit=limit, progress_callback=_on_progress)
+        )
+
+    console.print(
+        f"\n[bold green]Collection Complete![/bold green] "
+        f"Games: [bold]{summary['games_collected']}[/bold] | "
+        f"Tag Links: [bold]{summary['tags_stored']}[/bold] | "
+        f"Dev Announcements: [bold]{summary['announcements_analyzed']}[/bold] | "
+        f"Sales Estimates: [bold]{summary['sales_estimates_computed']}[/bold]\n"
+    )
+
+
+@app.command("analyze")
+def analyze_cmd(
+    top_n: int = typer.Option(20, "--top", "-t", help="Number of rows to display per table."),
+    db_path: Path = typer.Option(
+        DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
+    ),
+) -> None:
+    """Run hybrid sales estimation, genre trend analysis, and tag synergy reports."""
+    db = SteamPulseDB(db_path=db_path)
+    games_df = db.fetch_games_df()
+    if games_df.is_empty():
+        console.print(
+            "[bold red]Database is empty![/bold red] Run `steampulse collect --limit 100` first."
+        )
+        raise typer.Exit(code=1)
+
+    anns_df = db.fetch_announcements_df()
+    estimator = HybridSalesEstimator()
+    estimates = estimator.estimate_catalog(games_df, anns_df)
+    db.upsert_sales_estimates(estimates)
+
+    enriched_df = db.fetch_enriched_games_df()
+    tags_df = db.fetch_tags_df()
+    analyzer = MarketTrendAnalyzer()
+
+    # 1. Top Sellers & Estimated Sales Table
+    games_table = Table(
+        title=f"Steam Top Sellers — Hybrid Sales & Revenue Estimates (Top {top_n})",
+        show_lines=False,
+        header_style="bold cyan",
+    )
+    games_table.add_column("Rank", justify="right", style="dim")
+    games_table.add_column("Game", style="bold white")
+    games_table.add_column("Year", justify="center")
+    games_table.add_column("Price", justify="right")
+    games_table.add_column("Reviews", justify="right")
+    games_table.add_column("Live CCU", justify="right", style="green")
+    games_table.add_column("Est. Owners (P50)", justify="right", style="bold yellow")
+    games_table.add_column("Net Revenue (USD)", justify="right", style="bold green")
+    games_table.add_column("Top Tags", style="dim")
+
+    for r in enriched_df.head(top_n).to_dicts():
+        price_str = "Free" if r.get("is_free") or float(r.get("price_usd") or 0) == 0 else f"${float(r['price_usd']):.2f}"
+        tags_short = ", ".join(str(r.get("top_tags") or "").split(", ")[:3])
+        games_table.add_row(
+            f"#{r.get('top_seller_rank') or '-'}",
+            str(r["name"])[:34],
+            str(r.get("release_year") or "-"),
+            price_str,
+            f"{int(r.get('total_reviews') or 0):,}",
+            f"{int(r.get('current_ccu') or 0):,}",
+            f"{int(r.get('estimated_owners_p50') or 0):,}",
+            f"${float(r.get('net_revenue_usd') or 0.0):,.0f}",
+            tags_short,
+        )
+    console.print(games_table)
+    console.print()
+
+    # 2. Genre / Tag Trend Radar Table
+    trends_df = analyzer.analyze_tag_trends(enriched_df, tags_df, min_games=3)
+    if not trends_df.is_empty():
+        trends_table = Table(
+            title=f"Genre & Tag Market Intelligence Radar (Top {top_n} by Opportunity Score)",
+            header_style="bold magenta",
+        )
+        trends_table.add_column("Tag / Subgenre", style="bold white")
+        trends_table.add_column("Games", justify="right")
+        trends_table.add_column("Median Owners", justify="right", style="yellow")
+        trends_table.add_column("Median Net Rev", justify="right", style="green")
+        trends_table.add_column("Avg CCU", justify="right")
+        trends_table.add_column("Hit Rate (>100k)", justify="right")
+        trends_table.add_column("Blue Ocean Score", justify="right", style="bold cyan")
+        trends_table.add_column("Market Quadrant")
+
+        for r in trends_df.head(top_n).to_dicts():
+            trends_table.add_row(
+                str(r["tag"]),
+                str(r["game_count"]),
+                f"{int(r['median_owners']):,}",
+                f"${float(r['median_net_revenue_usd']):,.0f}",
+                f"{int(r['avg_current_ccu']):,}",
+                f"{float(r['hit_rate_100k_pct']):.1f}%",
+                f"{float(r['blue_ocean_score']):.1f}",
+                str(r["market_quadrant"]),
+            )
+        console.print(trends_table)
+        console.print()
+
+    # 3. Tag Synergy Matrix Table
+    synergy_df = analyzer.analyze_tag_synergies(enriched_df, tags_df, min_pair_count=3)
+    if not synergy_df.is_empty():
+        syn_table = Table(
+            title="Top Mechanic & Tag Synergies (Highest Sales Multiplier Lift)",
+            header_style="bold green",
+        )
+        syn_table.add_column("Tag Combination", style="bold white")
+        syn_table.add_column("Count", justify="right")
+        syn_table.add_column("Pair Median Owners", justify="right", style="yellow")
+        syn_table.add_column("Single-Tag Baseline", justify="right", style="dim")
+        syn_table.add_column("Synergy Lift", justify="right", style="bold green")
+        syn_table.add_column("Hit Rate (>100k)", justify="right")
+        syn_table.add_column("Notable Games", style="dim")
+
+        for r in synergy_df.head(12).to_dicts():
+            syn_table.add_row(
+                str(r["pair_label"]),
+                str(r["co_occurrence_count"]),
+                f"{int(r['pair_median_owners']):,}",
+                f"{int(r['baseline_single_tag_owners']):,}",
+                f"{float(r['synergy_lift']):.2f}x",
+                f"{float(r['pair_hit_rate_100k_pct']):.1f}%",
+                str(r["top_example_games"])[:48],
+            )
+        console.print(syn_table)
+
+
+@app.command("simulate")
+def simulate_cmd(
+    tags: str = typer.Option(
+        "Action,RPG,Co-op", "--tags", "-t", help="Comma-separated list of Steam tags."
+    ),
+    price: float = typer.Option(24.99, "--price", "-p", help="Target launch price in USD."),
+    score: float = typer.Option(86.0, "--score", "-s", help="Target review score percentage."),
+    updates: int = typer.Option(6, "--updates", "-u", help="Planned major updates per year."),
+    db_path: Path = typer.Option(
+        DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
+    ),
+) -> None:
+    """Simulate expected sales and net revenue for a hypothetical game based on tags and price."""
+    db = SteamPulseDB(db_path=db_path)
+    enriched_df = db.fetch_enriched_games_df()
+    tags_df = db.fetch_tags_df()
+    if enriched_df.is_empty():
+        console.print("[bold red]No data found.[/bold red] Run `steampulse collect` first.")
+        raise typer.Exit(code=1)
+
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+    analyzer = MarketTrendAnalyzer()
+    res = analyzer.simulate_new_game(
+        enriched_df,
+        tags_df,
+        selected_tags=tag_list,
+        price_usd=price,
+        target_review_score=score,
+        planned_updates_per_year=updates,
+    )
+
+    console.print(
+        Panel.fit(
+            f"[bold cyan]Market Potential Simulation[/bold cyan]\n"
+            f"Tags: [bold yellow]{', '.join(tag_list)}[/bold yellow] | "
+            f"Price: [bold green]${price:.2f}[/bold green] | "
+            f"Target Review Score: [bold]{score:.0f}%[/bold] | "
+            f"Comparable Titles: [bold]{res['comparable_count']}[/bold]\n\n"
+            f"• Conservative (P25): [bold]{res['owners_p25']:,}[/bold] copies  "
+            f"([green]${res['net_revenue_p25_usd']:,.0f}[/green] Net USD)\n"
+            f"• Expected Median (P50): [bold yellow]{res['owners_p50']:,}[/bold yellow] copies  "
+            f"([bold green]${res['net_revenue_p50_usd']:,.0f}[/bold green] Net USD)\n"
+            f"• Strong Hit (P75): [bold]{res['owners_p75']:,}[/bold] copies  "
+            f"([green]${res['net_revenue_p75_usd']:,.0f}[/green] Net USD)\n"
+            f"• Breakout Hit (P90): [bold cyan]{res['owners_p90']:,}[/bold cyan] copies  "
+            f"([bold green]${res['net_revenue_p90_usd']:,.0f}[/bold green] Net USD)",
+            border_style="green",
+        )
+    )
+
+
+@app.command("dashboard")
+def dashboard_cmd(
+    port: int = typer.Option(8501, "--port", "-p", help="Port to run the Streamlit server on."),
+) -> None:
+    """Launch the interactive SteamPulse Streamlit web dashboard."""
+    app_path = Path(__file__).resolve().parent / "dashboard" / "app.py"
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(port)]
+    console.print(f"[bold cyan]Starting SteamPulse Dashboard on port {port}...[/bold cyan]")
+    subprocess.run(cmd, check=True)
+
+
+if __name__ == "__main__":
+    app()

@@ -1,0 +1,298 @@
+"""Hybrid Sales & Revenue Estimation Engine (Dynamic Boxleiter + Supervised ML Calibration)."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import polars as pl
+from sklearn.ensemble import RandomForestRegressor
+
+from steampulse.analytics.milestone_extractor import summarize_dev_activity
+from steampulse.config import (
+    AVERAGE_DISCOUNT_REALIZATION,
+    BOXLEITER_YEAR_MULTIPLIERS,
+    REFUND_AND_VAT_FACTOR,
+    REGIONAL_PRICING_FACTOR,
+    STEAM_PLATFORM_CUT,
+)
+
+
+class HybridSalesEstimator:
+    """
+    Estimates copies sold (P10, P50, P90) and Gross/Net Revenue (USD) by combining:
+    1. User review volume calibrated by release year;
+    2. Active concurrent players (live CCU and peak CCU) + Median Playtime retention;
+    3. Developer announcements (update cadence + NLP-extracted sales milestones);
+    4. Supervised log-scale RandomForestRegressor calibrated on confirmed milestones.
+    """
+
+    def __init__(self) -> None:
+        self._ml_model: RandomForestRegressor | None = None
+        self._is_fitted: bool = False
+
+    @staticmethod
+    def base_year_multiplier(release_year: int) -> float:
+        """Return the baseline Boxleiter sales-per-review multiplier for a release year."""
+        if release_year <= 2015:
+            return BOXLEITER_YEAR_MULTIPLIERS[2015]
+        if release_year >= 2026:
+            return BOXLEITER_YEAR_MULTIPLIERS[2026]
+        return BOXLEITER_YEAR_MULTIPLIERS.get(release_year, 30.0)
+
+    def compute_dynamic_multiplier(
+        self,
+        release_year: int,
+        total_reviews: int,
+        current_ccu: int,
+        peak_ccu: int,
+        median_playtime_mins: int,
+        price_usd: float,
+        review_score_pct: float,
+        dev_activity_score: float,
+        is_free: bool = False,
+    ) -> float:
+        """
+        Compute the effective Owners-per-Review multiplier adjusted by engagement signals:
+        - CCU / Reviews ratio (reflects active player momentum & recent unreviewed purchases)
+        - Median playtime (high-retention replayable games vs. short narrative titles)
+        - Price bracket (low-price impulse buys exhibit lower review rates per buyer)
+        - Developer update activity (long-tail conversion across seasonal sales)
+        """
+        base = self.base_year_multiplier(release_year)
+        reviews_safe = max(total_reviews, 1)
+
+        # 1. Active concurrent player intensity relative to total reviews
+        effective_ccu = max(current_ccu, int(peak_ccu * 0.45))
+        ccu_to_reviews = effective_ccu / reviews_safe
+        ccu_factor = 1.0 + np.clip(math.log1p(ccu_to_reviews * 35.0) * 0.11 - 0.06, -0.10, 0.25)
+
+        # 2. Median playtime factor (in minutes)
+        playtime_hours = max(median_playtime_mins, 30) / 60.0
+        playtime_factor = 1.0 + np.clip(math.log10(playtime_hours / 6.0) * 0.08, -0.08, 0.15)
+
+        # 3. Price tier factor
+        if is_free or price_usd <= 0.0:
+            price_factor = 1.35
+        elif price_usd < 6.0:
+            price_factor = 1.14
+        elif price_usd < 15.0:
+            price_factor = 1.04
+        elif price_usd <= 35.0:
+            price_factor = 1.00
+        else:
+            price_factor = 0.94
+
+        # 4. Extreme sentiment factor (review bombing or viral acclaim increases review rate)
+        if review_score_pct < 55.0 or review_score_pct > 96.0:
+            sentiment_factor = 0.91
+        else:
+            sentiment_factor = 1.00
+
+        # 5. Developer post-launch support factor
+        dev_factor = 1.0 + np.clip((dev_activity_score - 40.0) / 500.0, -0.04, 0.10)
+
+        multiplier = base * ccu_factor * playtime_factor * price_factor * sentiment_factor * dev_factor
+        return float(round(np.clip(multiplier, 18.0, 68.0), 2))
+
+    @staticmethod
+    def _extract_feature_vector(row: dict[str, Any]) -> list[float]:
+        """Extract log-scaled numerical feature vector for supervised calibration."""
+        reviews = max(int(row.get("total_reviews") or 0), 1)
+        curr_ccu = max(int(row.get("current_ccu") or 0), 0)
+        peak_ccu = max(int(row.get("peak_ccu") or curr_ccu), 0)
+        med_play = max(int(row.get("median_playtime_forever") or 0), 10)
+        price = float(row.get("price_usd") or 0.0)
+        score = float(row.get("review_score_pct") or 80.0)
+        year = int(row.get("release_year") or 2025)
+        dev_score = float(row.get("dev_activity_score") or 30.0)
+
+        return [
+            math.log1p(reviews),
+            math.log1p(curr_ccu),
+            math.log1p(peak_ccu),
+            math.log1p(med_play),
+            price,
+            score,
+            float(year),
+            dev_score,
+            curr_ccu / reviews,
+        ]
+
+    def fit_calibration_model(self, games_with_signals: list[dict[str, Any]]) -> bool:
+        """
+        Train a RandomForestRegressor anchored on games with confirmed sales milestones
+        extracted from official developer announcements combined with Boxleiter priors.
+        """
+        if len(games_with_signals) < 6:
+            self._is_fitted = False
+            return False
+
+        X_rows: list[list[float]] = []
+        y_vals: list[float] = []
+        sample_weights: list[float] = []
+
+        for g in games_with_signals:
+            x = self._extract_feature_vector(g)
+            confirmed = g.get("confirmed_milestone_owners")
+            heuristic_p50 = float(g.get("heuristic_owners_p50") or 1000.0)
+
+            if confirmed is not None and int(confirmed) >= 10_000:
+                target = float(confirmed) * 0.72 + heuristic_p50 * 0.28
+                weight = 3.5
+            else:
+                target = heuristic_p50
+                weight = 1.0
+
+            X_rows.append(x)
+            y_vals.append(math.log1p(max(target, 100.0)))
+            sample_weights.append(weight)
+
+        model = RandomForestRegressor(
+            n_estimators=80,
+            max_depth=6,
+            min_samples_leaf=2,
+            random_state=42,
+        )
+        model.fit(np.array(X_rows), np.array(y_vals), sample_weight=np.array(sample_weights))
+        self._ml_model = model
+        self._is_fitted = True
+        return True
+
+    @staticmethod
+    def compute_revenues(
+        estimated_owners: int,
+        price_usd: float,
+        discount_pct: int = 0,
+        is_free: bool = False,
+        release_year: int = 2025,
+    ) -> tuple[float, float]:
+        """
+        Compute Gross Revenue and Net Developer Revenue in USD, accounting for:
+        - List price and historical discount realization
+        - Regional purchasing-power-parity factor (PPP)
+        - VAT/sales taxes and refund rate
+        - Tiered Steam platform cut (30% standard, 25% >$10M, 20% >$50M)
+        """
+        if is_free or price_usd <= 0.0:
+            return 0.0, 0.0
+
+        age_years = max(0, 2026 - release_year)
+        age_discount_factor = max(0.58, AVERAGE_DISCOUNT_REALIZATION - (age_years * 0.025))
+        if discount_pct > 0:
+            current_disc_factor = 1.0 - (discount_pct / 100.0) * 0.35
+            realized_fraction = min(age_discount_factor, current_disc_factor)
+        else:
+            realized_fraction = age_discount_factor
+
+        avg_realized_price = price_usd * realized_fraction * REGIONAL_PRICING_FACTOR
+        gross_revenue = float(estimated_owners) * avg_realized_price
+
+        after_vat_and_refunds = gross_revenue * REFUND_AND_VAT_FACTOR
+        if after_vat_and_refunds > 50_000_000:
+            platform_cut = 0.22
+        elif after_vat_and_refunds > 10_000_000:
+            platform_cut = 0.26
+        else:
+            platform_cut = STEAM_PLATFORM_CUT
+
+        net_revenue = after_vat_and_refunds * (1.0 - platform_cut)
+        return round(gross_revenue, 2), round(net_revenue, 2)
+
+    def estimate_catalog(
+        self,
+        games_df: pl.DataFrame,
+        announcements_df: pl.DataFrame | None = None,
+    ) -> list[dict[str, Any]]:
+        """Run the full sales and revenue estimation pipeline across the game catalog."""
+        if games_df.is_empty():
+            return []
+
+        ann_by_app: dict[int, list[dict[str, Any]]] = {}
+        if announcements_df is not None and not announcements_df.is_empty():
+            for row in announcements_df.to_dicts():
+                aid = int(row["app_id"])
+                ann_by_app.setdefault(aid, []).append(row)
+
+        prepared_games: list[dict[str, Any]] = []
+        for g in games_df.to_dicts():
+            aid = int(g["app_id"])
+            dev_summary = summarize_dev_activity(ann_by_app.get(aid, []))
+            mult = self.compute_dynamic_multiplier(
+                release_year=int(g.get("release_year") or 2025),
+                total_reviews=int(g.get("total_reviews") or 0),
+                current_ccu=int(g.get("current_ccu") or 0),
+                peak_ccu=int(g.get("peak_ccu") or g.get("current_ccu") or 0),
+                median_playtime_mins=int(g.get("median_playtime_forever") or 0),
+                price_usd=float(g.get("price_usd") or 0.0),
+                review_score_pct=float(g.get("review_score_pct") or 80.0),
+                dev_activity_score=float(dev_summary["dev_activity_score"]),
+                is_free=bool(g.get("is_free", False)),
+            )
+            reviews = max(int(g.get("total_reviews") or 0), 1)
+            # Launch-week viral hits can have up to ~25-30% of owners online simultaneously
+            ccu_floor = int(round(int(g.get("current_ccu") or 0) * 3.5))
+            heuristic_p50 = max(int(round(reviews * mult)), ccu_floor)
+
+            merged = dict(g)
+            merged.update(dev_summary)
+            merged["heuristic_multiplier"] = mult
+            merged["heuristic_owners_p50"] = heuristic_p50
+            prepared_games.append(merged)
+
+        self.fit_calibration_model(prepared_games)
+
+        results: list[dict[str, Any]] = []
+        for g in prepared_games:
+            reviews = max(int(g.get("total_reviews") or 0), 1)
+            heuristic_p50 = float(g["heuristic_owners_p50"])
+            confirmed = g.get("confirmed_milestone_owners")
+
+            if self._is_fitted and self._ml_model is not None:
+                x = np.array([self._extract_feature_vector(g)])
+                pred_log = float(self._ml_model.predict(x)[0])
+                ml_p50 = math.expm1(pred_log)
+                blended_p50 = heuristic_p50 * 0.65 + ml_p50 * 0.35
+                method = "hybrid_boxleiter_ml"
+            else:
+                blended_p50 = heuristic_p50
+                method = "dynamic_boxleiter"
+
+            if confirmed is not None and int(confirmed) >= 10_000:
+                conf_val = float(confirmed)
+                if 0.20 * heuristic_p50 <= conf_val <= 6.0 * heuristic_p50:
+                    blended_p50 = conf_val * 0.80 + blended_p50 * 0.20
+                    method = "milestone_calibrated_ml"
+
+            owners_p50 = max(int(round(blended_p50)), reviews)
+            spread = 0.18 if method == "milestone_calibrated_ml" else 0.28
+            owners_p10 = int(round(owners_p50 * (1.0 - spread)))
+            owners_p90 = int(round(owners_p50 * (1.0 + spread * 1.15)))
+            eff_mult = round(owners_p50 / reviews, 2)
+
+            gross_rev, net_rev = self.compute_revenues(
+                estimated_owners=owners_p50,
+                price_usd=float(g.get("price_usd") or 0.0),
+                discount_pct=int(g.get("discount_pct") or 0),
+                is_free=bool(g.get("is_free", False)),
+                release_year=int(g.get("release_year") or 2025),
+            )
+
+            results.append(
+                {
+                    "app_id": int(g["app_id"]),
+                    "estimated_owners_p10": owners_p10,
+                    "estimated_owners_p50": owners_p50,
+                    "estimated_owners_p90": owners_p90,
+                    "effective_multiplier": eff_mult,
+                    "gross_revenue_usd": gross_rev,
+                    "net_revenue_usd": net_rev,
+                    "confirmed_milestone_owners": confirmed,
+                    "dev_update_count": int(g["dev_update_count"]),
+                    "dev_activity_score": float(g["dev_activity_score"]),
+                    "estimation_method": method,
+                }
+            )
+
+        return results
