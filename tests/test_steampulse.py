@@ -164,3 +164,29 @@ def test_end_to_end_db_estimator_and_trends(tmp_path: Path) -> None:
     brackets_df = analyzer.analyze_price_brackets(enriched_df)
     assert not brackets_df.is_empty()
     assert "price_bracket" in brackets_df.columns
+
+
+def test_dashboard_ui_components() -> None:
+    from steampulse.dashboard.components import (
+        _build_svg_donut_card,
+        _svg_sparkline,
+        format_compact,
+    )
+
+    assert format_compact(2_500_000_000, "$") == "$2.50B"
+    assert format_compact(30_000_000) == "30.00M"
+    assert format_compact(500_000) == "500.0K"
+
+    spark_svg = _svg_sparkline([10, 25, 40, 80], "#2563EB", "rgba(37,99,235,0.1)")
+    assert "<svg" in spark_svg
+    assert "stroke=\"#2563EB\"" in spark_svg
+
+    donut_html = _build_svg_donut_card(
+        title="Score",
+        center_label="Total",
+        center_value="54",
+        segments=[("Score 80-100", 18, "#10B981"), ("Score 50-79", 12, "#F59E0B")],
+    )
+    assert "sp-donut-svg-box" in donut_html
+    assert "54" in donut_html
+
