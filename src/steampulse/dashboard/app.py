@@ -12,6 +12,7 @@ import streamlit as st
 from steampulse.analytics.trend_analyzer import MarketTrendAnalyzer
 from steampulse.collectors.pipeline import CollectionPipeline
 from steampulse.dashboard.components import (
+    _short_price_tier_label,
     apply_executive_plotly_theme,
     format_compact,
     inject_custom_css,
@@ -20,6 +21,7 @@ from steampulse.dashboard.components import (
     render_milestone_feed_list,
     render_milestone_spotlight_grid,
     render_saas_games_table,
+    render_simulator_projection_kpis,
     render_single_game_hero_card,
     render_sparkline_kpi_row,
     render_top_header,
@@ -57,7 +59,6 @@ def _compute_donut_segments(
     list[tuple[str, int, str]],
 ]:
     """Compute segment counts & colors for the 3 Pepper-CRM style Donut Ring cards."""
-    # 1. Review Score Tiers
     s_over = games_df.filter(pl.col("review_score_pct") >= 90).height
     s_vpos = games_df.filter(
         (pl.col("review_score_pct") >= 80) & (pl.col("review_score_pct") < 90)
@@ -67,13 +68,12 @@ def _compute_donut_segments(
     ).height
     s_mix = games_df.filter(pl.col("review_score_pct") < 70).height
     sentiment_segments = [
-        ("Score 90-100%", s_over, "#10B981"),
-        ("Score 80-89%", s_vpos, "#3B82F6"),
-        ("Score 70-79%", s_pos, "#F59E0B"),
-        ("Below 70%", s_mix, "#F43F5E"),
+        ("90–100%", s_over, "#10B981"),
+        ("80–89%", s_vpos, "#3B82F6"),
+        ("70–79%", s_pos, "#F59E0B"),
+        ("Under 70%", s_mix, "#F43F5E"),
     ]
 
-    # 2. Subgenre Market Quadrants
     quad_map = {
         "Blue Ocean (High Opportunity)": ("Blue Ocean", "#10B981"),
         "Consolidated Blockbuster": ("Blockbuster", "#2563EB"),
@@ -89,7 +89,6 @@ def _compute_donut_segments(
         )
         quadrant_segments.append((short_lbl, cnt, color))
 
-    # 3. Price Tier Split
     p_f2p = games_df.filter(pl.col("is_free") | (pl.col("price_usd") <= 0)).height
     p_indie = games_df.filter(
         (~pl.col("is_free")) & (pl.col("price_usd") > 0) & (pl.col("price_usd") < 25)
@@ -100,7 +99,7 @@ def _compute_donut_segments(
     p_aaa = games_df.filter((~pl.col("is_free")) & (pl.col("price_usd") >= 50)).height
     price_segments = [
         ("AAA ($50+)", p_aaa, "#2563EB"),
-        ("AA ($25-$49)", p_aa, "#10B981"),
+        ("AA ($25–49)", p_aa, "#10B981"),
         ("Indie (<$25)", p_indie, "#F59E0B"),
         ("Free-to-Play", p_f2p, "#8B5CF6"),
     ]
@@ -124,7 +123,7 @@ def main() -> None:
                 </div>
                 <div>
                     <div style="font-size:1.15rem; font-weight:800; color:#FFFFFF; letter-spacing:-0.02em;">SteamPulse</div>
-                    <div style="font-size:0.72rem; color:#94A3B8; font-weight:600;">MARKET INTELLIGENCE OS</div>
+                    <div style="font-size:0.70rem; color:#94A3B8; font-weight:700; letter-spacing:0.05em;">MARKET INTELLIGENCE OS</div>
                 </div>
             </div>
             """,
@@ -192,10 +191,10 @@ def main() -> None:
 
         st.markdown(
             """
-            <div style="margin-top:24px; padding:12px 14px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:space-between;">
+            <div style="margin-top:20px; padding:12px 14px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:space-between;">
                 <div>
-                    <div style="font-size:0.80rem; font-weight:700; color:#F8FAFC;">Hybrid ML Engine v2.4</div>
-                    <div style="font-size:0.70rem; color:#94A3B8;">Boxleiter + RF + ISteamNews</div>
+                    <div style="font-size:0.79rem; font-weight:700; color:#F8FAFC;">Hybrid ML Engine v2.5</div>
+                    <div style="font-size:0.69rem; color:#94A3B8;">Boxleiter + RF + ISteamNews</div>
                 </div>
                 <span style="width:9px; height:9px; border-radius:50%; background:#D9F938;"></span>
             </div>
@@ -253,10 +252,9 @@ def main() -> None:
     )
 
     # =========================================================================
-    # PAGE 1: EXECUTIVE OVERVIEW (Combines Image 1, 2, 3, 4 Bento Patterns)
+    # PAGE 1: EXECUTIVE OVERVIEW
     # =========================================================================
     if active_page == "🏠 Executive Overview":
-        # Row 1: 4 Hero Sparkline KPI Cards (Image 1 & Image 3)
         render_sparkline_kpi_row(
             total_net_rev=total_net_rev,
             total_owners=total_owners,
@@ -267,7 +265,6 @@ def main() -> None:
             f2p_count=f2p_count,
         )
 
-        # Row 2: Pepper CRM Summary + 3 Donut Ring Cards (Image 4)
         render_bento_summary_and_donuts(
             median_paid_owners=median_paid_owners,
             median_paid_price=median_paid_price,
@@ -277,26 +274,24 @@ def main() -> None:
             price_segments=price_segs,
         )
 
-        # Row 3: Left = RelationHub Dark Progress Cohort Card + Price Distribution | Right = Verified Celebratory Feed
-        col_left, col_right = st.columns([1.15, 1.15])
+        col_left, col_right = st.columns([1.05, 1.25])
 
         with col_left:
             brackets_df = analyzer.analyze_price_brackets(games_df)
             cohort_bars: list[tuple[str, float, str]] = []
             for r in brackets_df.to_dicts():
-                b_lbl = str(r["price_bracket"]).split(" ")[0]
+                b_lbl = _short_price_tier_label(str(r["price_bracket"]))
                 med_rev = float(r.get("median_net_revenue_usd") or 0.0)
                 cohort_bars.append(
                     (b_lbl, med_rev, f"{format_compact(med_rev, '$')} Med. Net")
                 )
             render_dark_cohort_card(
                 title="Net Revenue Velocity by Price Tier",
-                subtitle="Median studio net revenue across Steam pricing brackets",
+                subtitle="Median studio net revenue across Steam launch price brackets",
                 bars=cohort_bars,
             )
 
         with col_right:
-            # Deduplicate milestone feed by (app_id, milestone) for executive clarity
             dedup_feed = []
             seen_ms: set[tuple[int, int]] = set()
             for r in milestone_anns.to_dicts():
@@ -308,28 +303,28 @@ def main() -> None:
 
         st.write("")
 
-        # Row 4: Image 1 Style Side-by-Side White Chart Cards (Price Distribution + Revenue by Quadrant)
         c_chart1, c_chart2 = st.columns(2)
         with c_chart1:
             paid_pd = paid_games_df.to_pandas()
             fig_dist = px.histogram(
                 paid_pd,
                 x="price_usd",
-                nbins=22,
-                color_discrete_sequence=["#0EA5E9"],
+                nbins=20,
+                color_discrete_sequence=["#2563EB"],
                 title="Base Launch Price Distribution (Paid Top Sellers)",
                 labels={"price_usd": "Launch Price ($ USD)", "count": "Title Count"},
             )
             fig_dist.update_traces(marker_line_color="#FFFFFF", marker_line_width=1.2)
             st.plotly_chart(
-                apply_executive_plotly_theme(fig_dist, height=360),
+                apply_executive_plotly_theme(fig_dist, height=370, show_legend_bottom=True),
                 use_container_width=True,
             )
 
         with c_chart2:
             if not trends_df.is_empty():
                 top_sub_pd = (
-                    trends_df.head(10)
+                    trends_df.sort("median_net_revenue_usd", descending=True)
+                    .head(10)
                     .to_pandas()
                     .sort_values("median_net_revenue_usd", ascending=True)
                 )
@@ -346,22 +341,20 @@ def main() -> None:
                     color="market_quadrant",
                     color_discrete_map=quad_colors,
                     orientation="h",
-                    title="Top 10 High-Opportunity Subgenres by Median Net Revenue",
+                    title="Top 10 Subgenres by Median Net Revenue ($ USD)",
                     labels={
                         "median_net_revenue_usd": "Median Net Revenue ($ USD)",
                         "tag": "",
-                        "market_quadrant": "Quadrant",
+                        "market_quadrant": "",
                     },
                 )
-                fig_top_sub.update_layout(
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
-                )
+                fig_top_sub.update_yaxes(categoryorder="total ascending")
+                fig_top_sub.update_xaxes(tickprefix="$", tickangle=0)
                 st.plotly_chart(
-                    apply_executive_plotly_theme(fig_top_sub, height=360),
+                    apply_executive_plotly_theme(fig_top_sub, height=370, show_legend_bottom=True),
                     use_container_width=True,
                 )
 
-        # Row 5: Top 15 Leaderboard Preview in Rich SaaS Table Format
         render_saas_games_table(
             games_df.sort("net_revenue_usd", descending=True).head(15).to_dicts(),
             table_title="Top 15 Revenue Leaders — Executive Snapshot",
@@ -381,100 +374,101 @@ def main() -> None:
             2379780,  # Balatro
             4348910,  # Probably Stolen
         ]
+        # Keep the highest confirmed milestone per distinct game so spotlight cards don't repeat
         spotlight_rows = []
-        seen_spot: set[tuple[int, int]] = set()
+        seen_app_ids: set[int] = set()
         for r in milestone_anns.to_dicts():
             aid = int(r["app_id"])
-            ms_val = int(r["extracted_sales_milestone"])
-            if aid in spotlight_targets and (aid, ms_val) not in seen_spot:
-                seen_spot.add((aid, ms_val))
+            if aid in spotlight_targets and aid not in seen_app_ids:
+                seen_app_ids.add(aid)
                 spotlight_rows.append(r)
 
         render_milestone_spotlight_grid(spotlight_rows)
 
-        col_cal, col_feed = st.columns([1.15, 1.1])
-        with col_cal:
-            calibrated_df = (
-                games_df.filter(
-                    pl.col("confirmed_milestone_owners").is_not_null()
-                    & (pl.col("confirmed_milestone_owners") <= 45_000_000)
-                )
-                .sort("confirmed_milestone_owners", descending=False)
-                .tail(14)
+        # Full-width Calibration Chart (prevents axis/legend cramping)
+        calibrated_df = (
+            games_df.filter(
+                pl.col("confirmed_milestone_owners").is_not_null()
+                & (pl.col("confirmed_milestone_owners") <= 45_000_000)
             )
-            if not calibrated_df.is_empty():
-                cal_pd = calibrated_df.to_pandas()
-                fig_cal = go.Figure()
-                fig_cal.add_trace(
-                    go.Bar(
-                        y=cal_pd["name"],
-                        x=cal_pd["confirmed_milestone_owners"],
-                        name="Official Announced Milestone",
-                        orientation="h",
-                        marker_color="#2563EB",
-                    )
+            .sort("confirmed_milestone_owners", descending=False)
+            .tail(14)
+        )
+        if not calibrated_df.is_empty():
+            cal_pd = calibrated_df.to_pandas()
+            cal_pd["short_name"] = cal_pd["name"].apply(
+                lambda s: (str(s)[:28] + "…") if len(str(s)) > 29 else str(s)
+            )
+            fig_cal = go.Figure()
+            fig_cal.add_trace(
+                go.Bar(
+                    y=cal_pd["short_name"],
+                    x=cal_pd["confirmed_milestone_owners"],
+                    name="Official Announced Milestone",
+                    orientation="h",
+                    marker_color="#2563EB",
                 )
-                fig_cal.add_trace(
-                    go.Bar(
-                        y=cal_pd["name"],
-                        x=cal_pd["estimated_owners_p50"],
-                        name="SteamPulse Hybrid Estimate (P50)",
-                        orientation="h",
-                        marker_color="#10B981",
-                    )
+            )
+            fig_cal.add_trace(
+                go.Bar(
+                    y=cal_pd["short_name"],
+                    x=cal_pd["estimated_owners_p50"],
+                    name="SteamPulse Hybrid Estimate (P50)",
+                    orientation="h",
+                    marker_color="#10B981",
                 )
-                fig_cal.update_layout(
-                    title="Model Calibration vs. Official Developer Announcements (Log Scale)",
-                    barmode="group",
-                    xaxis_type="log",
-                    xaxis_title="Confirmed Copies / Players (Log Scale)",
-                    yaxis_title="",
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-                )
-                st.plotly_chart(
-                    apply_executive_plotly_theme(fig_cal, height=510),
-                    use_container_width=True,
-                )
+            )
+            fig_cal.update_layout(
+                title="Model Calibration vs. Official Developer Announcements (Log Scale)",
+                barmode="group",
+                xaxis_type="log",
+                xaxis_title="Confirmed Copies / Players (Log Scale)",
+                yaxis_title="",
+            )
+            fig_cal.update_xaxes(dtick=1, minor=dict(showgrid=False))
+            st.plotly_chart(
+                apply_executive_plotly_theme(fig_cal, height=480, show_legend_bottom=True),
+                use_container_width=True,
+            )
 
-        with col_feed:
-            render_milestone_feed_list(milestone_anns.to_dicts(), limit=25)
+        # Full-width Verified Celebratory Feed below the chart
+        render_milestone_feed_list(milestone_anns.to_dicts(), limit=25)
 
     # =========================================================================
     # PAGE 3: CATALOG EXPLORER & SINGLE-GAME TELEMETRY INSPECTOR
     # =========================================================================
     elif active_page == "📊 Catalog & Inspector":
-        # Image 1 Style Clean Horizontal Filter Strip
-        f1, f2, f3, f4 = st.columns([2.0, 1.1, 1.2, 0.9])
+        f1, f2, f3, f4 = st.columns([2.2, 1.15, 1.35, 1.0])
         search_query = f1.text_input(
-            "🔍 Search Game Title, Studio or Mechanic Tag",
-            placeholder="e.g. Elden Ring, FromSoftware, Souls-like, RPG...",
+            "🔍 Search Title, Studio or Tag",
+            placeholder="e.g. Elden Ring, FromSoftware, Souls-like...",
         )
         pricing_filter = f2.selectbox(
             "💵 Business Model",
-            options=["All Models", "Paid Games Only", "Free-to-Play Only"],
+            options=["All Models", "Paid Only", "Free-to-Play"],
             index=0,
         )
         sort_by_opt = f3.selectbox(
-            "🔃 Sort Leaderboard By",
+            "🔃 Sort By",
             options=[
-                "Estimated Net Revenue ($)",
-                "Estimated Sales (P50)",
-                "Live Active Players (CCU)",
-                "Steam Top Seller Rank",
-                "Total User Reviews",
+                "Net Revenue ($)",
+                "Est. Sales (P50)",
+                "Live CCU",
+                "Top Seller Rank",
+                "Total Reviews",
             ],
             index=0,
         )
         view_mode = f4.selectbox(
-            "🎨 Table View",
-            options=["Rich SaaS View", "Spreadsheet Grid"],
+            "🎨 View Mode",
+            options=["SaaS Table", "Raw Grid"],
             index=0,
         )
 
         filtered_games = games_df
-        if pricing_filter == "Paid Games Only":
+        if pricing_filter == "Paid Only":
             filtered_games = filtered_games.filter(~pl.col("is_free") & (pl.col("price_usd") > 0))
-        elif pricing_filter == "Free-to-Play Only":
+        elif pricing_filter == "Free-to-Play":
             filtered_games = filtered_games.filter(pl.col("is_free") | (pl.col("price_usd") <= 0))
 
         if search_query.strip():
@@ -492,16 +486,16 @@ def main() -> None:
             )
 
         sort_map = {
-            "Steam Top Seller Rank": ("top_seller_rank", False),
-            "Estimated Sales (P50)": ("estimated_owners_p50", True),
-            "Estimated Net Revenue ($)": ("net_revenue_usd", True),
-            "Live Active Players (CCU)": ("current_ccu", True),
-            "Total User Reviews": ("total_reviews", True),
+            "Top Seller Rank": ("top_seller_rank", False),
+            "Est. Sales (P50)": ("estimated_owners_p50", True),
+            "Net Revenue ($)": ("net_revenue_usd", True),
+            "Live CCU": ("current_ccu", True),
+            "Total Reviews": ("total_reviews", True),
         }
         s_col, s_desc = sort_map[sort_by_opt]
         filtered_games = filtered_games.sort(s_col, descending=s_desc, nulls_last=True)
 
-        if view_mode == "Rich SaaS View":
+        if view_mode == "SaaS Table":
             render_saas_games_table(
                 filtered_games.to_dicts(),
                 table_title="Catalog Telemetry & Hybrid Revenue Leaderboard",
@@ -532,7 +526,7 @@ def main() -> None:
             for r in games_df.sort("estimated_owners_p50", descending=True).to_dicts()
         }
         selected_label = st.selectbox(
-            "Select Title to Inspect Full Telemetry & Official ISteamNews History",
+            "Select Title to Inspect Telemetry & ISteamNews History",
             options=list(game_options.keys()),
         )
         if selected_label:
@@ -545,25 +539,31 @@ def main() -> None:
                 st.dataframe(
                     game_anns.select(
                         [
-                            pl.col("published_at").cast(pl.Date).alias("Published Date"),
+                            pl.col("published_at").dt.strftime("%Y-%m-%d").alias("Published"),
                             pl.col("announcement_type").alias("Category"),
                             pl.col("title").alias("Official Announcement Headline"),
-                            pl.col("extracted_sales_milestone").alias("Extracted Milestone"),
-                            pl.col("feedlabel").alias("Feed Source"),
+                            pl.col("extracted_sales_milestone").alias("Milestone"),
+                            pl.col("feedlabel").alias("Source"),
                         ]
                     ).to_pandas(),
                     use_container_width=True,
                     hide_index=True,
                     height=280,
+                    column_config={
+                        "Milestone": st.column_config.NumberColumn("Milestone", format="%d"),
+                        "Official Announcement Headline": st.column_config.TextColumn(
+                            "Official Announcement Headline", width="large"
+                        ),
+                    },
                 )
 
     # =========================================================================
     # PAGE 4: SUBGENRE POSITIONING & MECHANIC SYNERGY RADAR
     # =========================================================================
     elif active_page == "🧭 Subgenre & Synergy Radar":
-        tc1, tc2 = st.columns([2.2, 1.0])
+        tc1, tc2 = st.columns([2.0, 1.0])
         subgenres_only = tc1.toggle(
-            "🎯 Focus on Specific Subgenres & Mechanics (exclude broad descriptors like 'Singleplayer', '3D', 'Action')",
+            "🎯 Subgenres & Mechanics Only (hide broad tags)",
             value=True,
         )
         min_games_slider = tc2.slider(
@@ -581,7 +581,12 @@ def main() -> None:
             st.info("Not enough subgenres match the current filter.")
         else:
             trends_pd = sub_trends_df.to_pandas()
-            top_label_tags = set(trends_pd.head(16)["tag"].tolist())
+            # Label only the top 5 highest-revenue subgenres so bubbles never pile up
+            top_label_tags = set(
+                trends_pd.sort_values("median_net_revenue_usd", ascending=False)
+                .head(5)["tag"]
+                .tolist()
+            )
             trends_pd["chart_label"] = trends_pd["tag"].apply(
                 lambda t: t if t in top_label_tags else ""
             )
@@ -603,25 +608,27 @@ def main() -> None:
                 hover_name="tag",
                 text="chart_label",
                 log_y=True,
-                size_max=44,
-                title="Subgenre Supply vs. Median Copies Sold (Bubble Size = Median Net Revenue USD)",
+                size_max=40,
+                title="Subgenre Supply vs. Median Sales (Hover Any Bubble for Details)",
                 labels={
-                    "game_count": "Number of Top-Selling Titles (Supply)",
-                    "median_owners": "Median Estimated Owners - P50 (Log Scale)",
-                    "market_quadrant": "Market Quadrant",
+                    "game_count": "Top-Selling Titles (Supply)",
+                    "median_owners": "Median Owners — P50 (Log)",
+                    "market_quadrant": "",
                 },
             )
             med_x = float(trends_pd["game_count"].median())
             med_y = float(trends_pd["median_owners"].median())
             fig_quad.add_vline(x=med_x, line_dash="dot", line_color="#94A3B8")
             fig_quad.add_hline(y=med_y, line_dash="dot", line_color="#94A3B8")
-            fig_quad.update_traces(textposition="top center", textfont=dict(size=11))
-            fig_quad.update_layout(
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+            fig_quad.update_traces(
+                textposition="top center",
+                textfont=dict(size=10, color="#0F172A"),
+                marker=dict(line=dict(width=1.4, color="#FFFFFF")),
             )
             st.plotly_chart(
-                apply_executive_plotly_theme(fig_quad, height=480),
+                apply_executive_plotly_theme(fig_quad, height=480, show_legend_bottom=True),
                 use_container_width=True,
+                config={"displayModeBar": False},
             )
 
             bc1, bc2 = st.columns(2)
@@ -638,13 +645,16 @@ def main() -> None:
                     color="market_quadrant",
                     color_discrete_map=quad_colors,
                     orientation="h",
-                    title="Top 12 Subgenres by Median Net Revenue ($ USD)",
+                    title="Top 12 Subgenres by Median Net Revenue",
                     labels={"median_net_revenue_usd": "Median Net Revenue ($)", "tag": ""},
                 )
+                fig_rev.update_yaxes(categoryorder="total ascending")
+                fig_rev.update_xaxes(tickprefix="$", tickangle=0, nticks=4)
                 fig_rev.update_layout(showlegend=False)
                 st.plotly_chart(
-                    apply_executive_plotly_theme(fig_rev, height=410),
+                    apply_executive_plotly_theme(fig_rev, height=440, show_legend_bottom=True),
                     use_container_width=True,
+                    config={"displayModeBar": False},
                 )
 
             with bc2:
@@ -657,36 +667,43 @@ def main() -> None:
                         .head(12)
                         .sort_values("synergy_lift", ascending=True)
                     )
+                    syn_pd["short_pair"] = syn_pd["pair_label"].apply(
+                        lambda s: (str(s)[:24] + "…") if len(str(s)) > 25 else str(s)
+                    )
                     fig_syn = px.bar(
                         syn_pd,
                         x="synergy_lift",
-                        y="pair_label",
+                        y="short_pair",
                         orientation="h",
                         color="pair_median_net_revenue_usd",
                         color_continuous_scale="Blues",
-                        hover_data=[
-                            "co_occurrence_count",
-                            "pair_median_owners",
-                            "top_example_games",
-                        ],
-                        title="Top 12 Mechanic Combinations by Sales Synergy Lift (x)",
+                        hover_data={
+                            "short_pair": False,
+                            "pair_label": True,
+                            "co_occurrence_count": True,
+                            "pair_median_owners": ":,",
+                            "top_example_games": True,
+                        },
+                        title="Top 12 Mechanic Combinations by Synergy",
                         labels={
-                            "synergy_lift": "Sales Multiplier Lift vs. Single Tag (x)",
-                            "pair_label": "",
-                            "pair_median_net_revenue_usd": "Med. Net Rev ($)",
+                            "synergy_lift": "Sales Multiplier Lift (x)",
+                            "short_pair": "",
+                            "pair_median_net_revenue_usd": "Med. Rev",
                         },
                     )
+                    fig_syn.update_yaxes(categoryorder="total ascending")
+                    fig_syn.update_xaxes(ticksuffix="x", tickangle=0, nticks=4)
+                    fig_syn.update_layout(coloraxis_showscale=False)
                     st.plotly_chart(
-                        apply_executive_plotly_theme(fig_syn, height=410),
+                        apply_executive_plotly_theme(fig_syn, height=440, show_legend_bottom=True),
                         use_container_width=True,
+                        config={"displayModeBar": False},
                     )
 
     # =========================================================================
     # PAGE 5: NEW GAME CONCEPT MARKET SIMULATOR
     # =========================================================================
     elif active_page == "🧪 Concept Simulator":
-        col_cfg, col_out = st.columns([1.0, 2.0])
-
         available_tags = (
             sorted(tags_df["tag"].unique().to_list())
             if not tags_df.is_empty()
@@ -700,71 +717,65 @@ def main() -> None:
         if not default_tags and available_tags:
             default_tags = available_tags[:2]
 
-        with col_cfg:
-            st.markdown(
-                """
-                <div class="sp-bento-card">
-                    <div class="sp-bento-card-title">⚙️ Concept Parameters</div>
-                    <div style="font-size:0.78rem; color:#64748B; margin-bottom:8px;">
-                        Configure your hypothetical Steam release to project sales percentiles (P25–P90) and net studio revenue.
-                    </div>
+        # Full-width horizontal Parameter Bar so multiselect chips never clip
+        st.markdown(
+            """
+            <div class="sp-bento-card" style="padding:14px 20px; margin-bottom:12px;">
+                <div class="sp-bento-card-title" style="margin-bottom:4px;">⚙️ Hypothetical Game Concept Parameters</div>
+                <div style="font-size:0.78rem; color:#64748B;">
+                    Select subgenre tags, launch price, target review score, and post-launch cadence to model sales percentiles (P25–P90).
                 </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            sim_tags = st.multiselect(
-                "Core Subgenre & Mechanic Tags",
-                options=available_tags,
-                default=default_tags,
-            )
-            sim_price = st.number_input(
-                "Target Launch Price ($ USD)",
-                min_value=4.99,
-                max_value=69.99,
-                value=29.99,
-                step=5.0,
-            )
-            sim_score = st.slider(
-                "Target Steam Review Score (%)", min_value=60, max_value=98, value=86
-            )
-            sim_updates = st.slider(
-                "Planned Major Post-Launch Updates / Year",
-                min_value=0,
-                max_value=16,
-                value=6,
-            )
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        # Full-width Tag Selector above 3 balanced slider/price columns so chips never clip
+        sim_tags = st.multiselect(
+            "Core Subgenre & Mechanic Tags",
+            options=available_tags,
+            default=default_tags,
+        )
+        p2, p3, p4 = st.columns(3)
+        sim_price = p2.number_input(
+            "Launch Price ($ USD)",
+            min_value=4.99,
+            max_value=69.99,
+            value=29.99,
+            step=5.0,
+        )
+        sim_score = p3.slider(
+            "Target Review Score (%)", min_value=60, max_value=98, value=86
+        )
+        sim_updates = p4.slider(
+            "Major Updates / Year", min_value=0, max_value=16, value=6
+        )
 
-        with col_out:
-            if not sim_tags:
-                st.info("Select at least one subgenre or mechanic tag to run the simulation.")
-            else:
-                sim_res = analyzer.simulate_new_game(
-                    games_df,
-                    tags_df,
-                    selected_tags=sim_tags,
-                    price_usd=float(sim_price),
-                    target_review_score=float(sim_score),
-                    planned_updates_per_year=int(sim_updates),
-                )
-                if sim_res:
-                    render_sparkline_kpi_row(
-                        total_net_rev=float(sim_res["net_revenue_p50_usd"]),
-                        total_owners=int(sim_res["owners_p50"]),
-                        total_ccu=int(sim_res["owners_p75"]),
-                        milestone_games_count=int(sim_res["comparable_count"]),
-                        total_anns=len(sim_res.get("recommended_complementary_tags") or []),
-                        paid_count=int(sim_res["comparable_count"]),
-                        f2p_count=0,
-                    )
+        st.write("")
 
-                    # Percentile bar chart
+        if not sim_tags:
+            st.info("Select at least one subgenre or mechanic tag above to run the simulation.")
+        else:
+            sim_res = analyzer.simulate_new_game(
+                games_df,
+                tags_df,
+                selected_tags=sim_tags,
+                price_usd=float(sim_price),
+                target_review_score=float(sim_score),
+                planned_updates_per_year=int(sim_updates),
+            )
+            if sim_res:
+                # Dedicated Simulator Projection KPI Cards (P25, P50 Target, P75, P90)
+                render_simulator_projection_kpis(sim_res)
+
+                col_sim_chart, col_sim_recs = st.columns([1.25, 1.0])
+                with col_sim_chart:
                     p_df = pl.DataFrame(
                         {
                             "Scenario": [
-                                "Conservative (P25)",
-                                "Expected Median (P50)",
-                                "Strong Hit (P75)",
-                                "Breakout Hit (P90)",
+                                "P25<br>Conservative",
+                                "P50<br>Expected",
+                                "P75<br>Strong Hit",
+                                "P90<br>Breakout",
                             ],
                             "Net Revenue ($ USD)": [
                                 sim_res["net_revenue_p25_usd"],
@@ -772,11 +783,11 @@ def main() -> None:
                                 sim_res["net_revenue_p75_usd"],
                                 sim_res["net_revenue_p90_usd"],
                             ],
-                            "Estimated Copies": [
-                                sim_res["owners_p25"],
-                                sim_res["owners_p50"],
-                                sim_res["owners_p75"],
-                                sim_res["owners_p90"],
+                            "Label": [
+                                format_compact(sim_res["net_revenue_p25_usd"], "$"),
+                                format_compact(sim_res["net_revenue_p50_usd"], "$"),
+                                format_compact(sim_res["net_revenue_p75_usd"], "$"),
+                                format_compact(sim_res["net_revenue_p90_usd"], "$"),
                             ],
                         }
                     ).to_pandas()
@@ -784,28 +795,74 @@ def main() -> None:
                         p_df,
                         x="Scenario",
                         y="Net Revenue ($ USD)",
-                        text_auto=".2s",
+                        text="Label",
                         color="Scenario",
                         color_discrete_sequence=["#94A3B8", "#2563EB", "#10B981", "#8B5CF6"],
-                        title=f"Projected Net Developer Revenue across {sim_res['comparable_count']} Comparable Titles",
+                        title=f"Projected Net Revenue ({sim_res['comparable_count']} Comparable Titles)",
                     )
+                    fig_sim.update_traces(
+                        textposition="outside",
+                        textangle=0,
+                        textfont=dict(size=12, color="#0F172A"),
+                        cliponaxis=False,
+                    )
+                    fig_sim.update_yaxes(tickprefix="$")
+                    fig_sim.update_xaxes(tickangle=0, title_text="")
                     fig_sim.update_layout(showlegend=False)
                     st.plotly_chart(
-                        apply_executive_plotly_theme(fig_sim, height=340),
+                        apply_executive_plotly_theme(fig_sim, height=380, show_legend_bottom=True),
                         use_container_width=True,
+                        config={"displayModeBar": False},
                     )
 
-                    if sim_res.get("top_comparables"):
-                        comp_ids = [int(c["app_id"]) for c in sim_res["top_comparables"]]
-                        comp_rows = (
-                            games_df.filter(pl.col("app_id").is_in(comp_ids))
-                            .sort("estimated_owners_p50", descending=True)
-                            .to_dicts()
+                with col_sim_recs:
+                    st.markdown(
+                        """
+                        <div class="sp-bento-card" style="margin-bottom:12px; padding:14px 18px;">
+                            <div class="sp-bento-card-title" style="margin-bottom:2px;">💡 Complementary Mechanics</div>
+                            <div style="font-size:0.76rem; color:#64748B;">
+                                Highest sales synergy multipliers paired with your selected tags.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    recs = sim_res.get("recommended_complementary_tags") or []
+                    if recs:
+                        rec_pd = pl.DataFrame(recs).select(
+                            [
+                                pl.col("tag").alias("Suggested Tag"),
+                                pl.col("paired_with").alias("Pairs With"),
+                                pl.col("synergy_lift").alias("Lift"),
+                                pl.col("pair_median_owners").alias("Median Sales"),
+                            ]
+                        ).to_pandas()
+                        st.dataframe(
+                            rec_pd,
+                            use_container_width=True,
+                            hide_index=True,
+                            height=295,
+                            column_config={
+                                "Lift": st.column_config.NumberColumn("Lift", format="%.2fx"),
+                                "Median Sales": st.column_config.NumberColumn(
+                                    "Median Sales", format="%d"
+                                ),
+                            },
                         )
-                        render_saas_games_table(
-                            comp_rows,
-                            table_title="Closest Comparable Steam Releases",
-                        )
+                    else:
+                        st.info("Add broader genre tags to discover mechanic synergies.")
+
+                if sim_res.get("top_comparables"):
+                    comp_ids = [int(c["app_id"]) for c in sim_res["top_comparables"]]
+                    comp_rows = (
+                        games_df.filter(pl.col("app_id").is_in(comp_ids))
+                        .sort("estimated_owners_p50", descending=True)
+                        .to_dicts()
+                    )
+                    render_saas_games_table(
+                        comp_rows,
+                        table_title="Closest Comparable Steam Releases",
+                    )
 
 
 if __name__ == "__main__":

@@ -169,6 +169,8 @@ def test_end_to_end_db_estimator_and_trends(tmp_path: Path) -> None:
 def test_dashboard_ui_components() -> None:
     from steampulse.dashboard.components import (
         _build_svg_donut_card,
+        _short_price_tier_label,
+        _steam_thumb_html,
         _svg_sparkline,
         format_compact,
     )
@@ -177,9 +179,17 @@ def test_dashboard_ui_components() -> None:
     assert format_compact(30_000_000) == "30.00M"
     assert format_compact(500_000) == "500.0K"
 
+    assert _short_price_tier_label("1. Free-to-Play ($0)") == "F2P ($0)"
+    assert _short_price_tier_label("4. AA Tier ($30–$49.99)") == "AA $30–49"
+    assert _short_price_tier_label("5. AAA Full Price ($50+)") == "AAA $50+"
+
+    thumb_html = _steam_thumb_html(1245620, "ELDEN RING")
+    assert "onerror=" in thumb_html
+    assert "ER" in thumb_html
+
     spark_svg = _svg_sparkline([10, 25, 40, 80], "#2563EB", "rgba(37,99,235,0.1)")
     assert "<svg" in spark_svg
-    assert "stroke=\"#2563EB\"" in spark_svg
+    assert 'stroke="#2563EB"' in spark_svg
 
     donut_html = _build_svg_donut_card(
         title="Score",

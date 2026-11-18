@@ -51,7 +51,10 @@ It collects live data from Steam's **Top Sellers** and official APIs (`Storefron
 │       │   └── trend_analyzer.py      # Blue Ocean quadrants, tag synergies & simulator
 │       ├── cli.py                 # Typer + Rich command-line interface
 │       └── dashboard/
-│           └── app.py             # Interactive Streamlit + Plotly web application
+│           ├── app.py             # 5-page Executive SaaS Bento Streamlit dashboard
+│           └── components.py      # SVG sparklines, donut rings, cohort cards & Steam capsule tables
+├── .streamlit/
+│   └── config.toml                # Light executive SaaS theme configuration
 └── tests/
     └── test_steampulse.py         # Automated pytest suite
 ```
