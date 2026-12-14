@@ -286,6 +286,48 @@ def dashboard_cmd(
     subprocess.run(cmd, check=True)
 
 
+@app.command("export-site")
+def export_site_cmd(
+    output_dir: Path = typer.Option(
+        Path("_site"), "--out", "-o", help="Output directory for the static GitHub Pages bundle."
+    ),
+    db_path: Path = typer.Option(
+        DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
+    ),
+    collect: bool = typer.Option(
+        False, "--collect/--no-collect", help="Run live Steam collection before exporting."
+    ),
+    limit: int = typer.Option(
+        100, "--limit", "-n", help="Number of top sellers to collect when --collect is enabled."
+    ),
+    demo_fallback: bool = typer.Option(
+        True,
+        "--demo-fallback/--no-demo-fallback",
+        help="Use a representative sample catalog if the database is empty.",
+    ),
+) -> None:
+    """Export a standalone interactive HTML/JS dashboard ready for GitHub Pages."""
+    from steampulse.dashboard.static_exporter import export_static_site
+
+    if collect:
+        db = SteamPulseDB(db_path=db_path)
+        pipeline = CollectionPipeline(db=db)
+        console.print(
+            f"[bold cyan]Collecting Top {limit} Steam Top Sellers before static export...[/bold cyan]"
+        )
+        asyncio.run(pipeline.collect_top_sellers(limit=limit))
+
+    index_path = export_static_site(
+        db_path=db_path,
+        output_dir=output_dir,
+        allow_demo_fallback=demo_fallback,
+    )
+    console.print(
+        f"[bold green]Static site exported![/bold green] Open [bold]{index_path}[/bold] "
+        f"or deploy [bold]{output_dir}[/bold] to GitHub Pages."
+    )
+
+
 @app.command("commit-and-push")
 def commit_and_push_cmd(
     message: str = typer.Option(..., "--message", "-m", help="Git commit message in English."),

@@ -9,3 +9,5 @@ build/
 data/*.duckdb
 data/*.duckdb.wal
 data/*.parquet
+_site/
+.coverage

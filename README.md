@@ -95,6 +95,14 @@ steampulse simulate --tags "Action,RPG,Co-op" --price 24.99 --score 88 --updates
 steampulse dashboard
 ```
 
+### 6. Export Static Dashboard / GitHub Pages
+
+```bash
+steampulse export-site --out _site
+```
+
+GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github/workflows/pages.yml) (runs on `main` updates, daily at `09:00 UTC`, or manually via **Actions → Deploy GitHub Pages**). To publish, make the repository public (or use GitHub Pro) and set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
+
 ---
 
 ## 🛠️ Engineering Review & Software Engineering Roadmap
