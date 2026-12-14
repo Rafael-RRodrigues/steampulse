@@ -43,7 +43,9 @@ def get_db() -> SteamPulseDB:
     return SteamPulseDB()
 
 
-def load_data(db: SteamPulseDB) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+@st.cache_data(ttl=300)
+def load_data(db_path: str) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    db = SteamPulseDB(db_path=db_path)
     return (
         db.fetch_enriched_games_df(),
         db.fetch_tags_df(),
@@ -109,7 +111,7 @@ def _compute_donut_segments(
 def main() -> None:
     db = get_db()
     analyzer = MarketTrendAnalyzer()
-    games_df, tags_df, anns_df = load_data(db)
+    games_df, tags_df, anns_df = load_data(str(db.db_path))
 
     # =========================================================================
     # DARK CHARCOAL SIDEBAR NAVIGATION (RelationHub & Pepper CRM Style)
@@ -159,6 +161,7 @@ def main() -> None:
             summary = asyncio.run(
                 pipeline.collect_top_sellers(limit=int(collect_limit), progress_callback=_cb)
             )
+            load_data.clear()
             st.success(
                 f"Synced {summary['games_collected']} games & "
                 f"{summary['announcements_analyzed']} posts!"
@@ -174,6 +177,7 @@ def main() -> None:
                 with st.spinner(f"Collecting AppID {custom_appid}..."):
                     res = asyncio.run(pipeline.collect_single_app(int(custom_appid)))
                 if res:
+                    load_data.clear()
                     st.success(f"Added {res['name']}!")
                     st.rerun()
                 else:
@@ -425,7 +429,7 @@ def main() -> None:
                 xaxis_title="Confirmed Copies / Players (Log Scale)",
                 yaxis_title="",
             )
-            fig_cal.update_xaxes(dtick=1, minor=dict(showgrid=False))
+            fig_cal.update_xaxes(dtick=1, minor={"showgrid": False})
             st.plotly_chart(
                 apply_executive_plotly_theme(fig_cal, height=480, show_legend_bottom=True),
                 use_container_width=True,
@@ -622,8 +626,8 @@ def main() -> None:
             fig_quad.add_hline(y=med_y, line_dash="dot", line_color="#94A3B8")
             fig_quad.update_traces(
                 textposition="top center",
-                textfont=dict(size=10, color="#0F172A"),
-                marker=dict(line=dict(width=1.4, color="#FFFFFF")),
+                textfont={"size": 10, "color": "#0F172A"},
+                marker={"line": {"width": 1.4, "color": "#FFFFFF"}},
             )
             st.plotly_chart(
                 apply_executive_plotly_theme(fig_quad, height=480, show_legend_bottom=True),
@@ -803,7 +807,7 @@ def main() -> None:
                     fig_sim.update_traces(
                         textposition="outside",
                         textangle=0,
-                        textfont=dict(size=12, color="#0F172A"),
+                        textfont={"size": 12, "color": "#0F172A"},
                         cliponaxis=False,
                     )
                     fig_sim.update_yaxes(tickprefix="$")
@@ -852,8 +856,8 @@ def main() -> None:
                     else:
                         st.info("Add broader genre tags to discover mechanic synergies.")
 
-                if sim_res.get("top_comparables"):
-                    comp_ids = [int(c["app_id"]) for c in sim_res["top_comparables"]]
+                if sim_res.get("top_comparable_games"):
+                    comp_ids = [int(c["app_id"]) for c in sim_res["top_comparable_games"]]
                     comp_rows = (
                         games_df.filter(pl.col("app_id").is_in(comp_ids))
                         .sort("estimated_owners_p50", descending=True)

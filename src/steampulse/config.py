@@ -1,10 +1,19 @@
 """Global configuration, file paths, API endpoints, and economic modeling parameters."""
 
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 DEFAULT_DB_PATH = DATA_DIR / "steampulse.duckdb"
+
+
+def current_year(reference_date: date | None = None) -> int:
+    """Return the active calendar year (injectable for deterministic tests)."""
+    if reference_date is not None:
+        return reference_date.year
+    return datetime.now(UTC).year
+
 
 # Public Valve (Steam) and SteamSpy endpoints
 STEAM_SEARCH_RESULTS_URL = "https://store.steampowered.com/search/results/"
@@ -21,7 +30,11 @@ STEAMSPY_API_URL = "https://steamspy.com/api.php"
 REGIONAL_PRICING_FACTOR = 0.72       # Average regional purchasing-power-parity adjustment
 AVERAGE_DISCOUNT_REALIZATION = 0.78  # Average realized fraction of list price across sales
 REFUND_AND_VAT_FACTOR = 0.84         # Deduction factor for VAT/sales tax and refunds (~8-10%)
-STEAM_PLATFORM_CUT = 0.30            # Standard Valve platform commission (30%)
+STEAM_PLATFORM_CUT = 0.30            # Standard Valve platform commission (30% up to $10M)
+STEAM_TIER2_THRESHOLD_USD = 10_000_000.0
+STEAM_TIER2_CUT = 0.25               # Valve commission between $10M and $50M
+STEAM_TIER3_THRESHOLD_USD = 50_000_000.0
+STEAM_TIER3_CUT = 0.20               # Valve commission above $50M
 
 # Baseline Boxleiter multipliers by release year (Estimated Owners per Review)
 BOXLEITER_YEAR_MULTIPLIERS: dict[int, float] = {

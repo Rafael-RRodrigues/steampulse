@@ -3,12 +3,35 @@
 from __future__ import annotations
 
 from itertools import combinations
-from typing import Any
+from typing import Any, TypedDict
 
 import numpy as np
 import polars as pl
 
 from steampulse.analytics.sales_estimator import HybridSalesEstimator
+from steampulse.config import current_year
+
+
+class SimulationResult(TypedDict, total=False):
+    """Typed return contract for MarketTrendAnalyzer.simulate_new_game()."""
+
+    selected_tags: list[str]
+    price_usd: float
+    target_review_score: float
+    planned_updates_per_year: int
+    comparable_count: int
+    owners_p25: int
+    owners_p50: int
+    owners_p75: int
+    owners_p90: int
+    gross_revenue_p50_usd: float
+    net_revenue_p25_usd: float
+    net_revenue_p50_usd: float
+    net_revenue_p75_usd: float
+    net_revenue_p90_usd: float
+    recommended_complementary_tags: list[dict[str, Any]]
+    top_comparable_games: list[dict[str, Any]]
+
 
 # Broad structural, camera, rating, or mood descriptors that are not standalone game genres/mechanics
 BROAD_DESCRIPTOR_TAGS: set[str] = {
@@ -131,6 +154,7 @@ class MarketTrendAnalyzer:
         tags_df: pl.DataFrame,
         min_games: int = 3,
         subgenres_only: bool = False,
+        reference_year: int | None = None,
     ) -> pl.DataFrame:
         """
         Compute supply, demand, revenue, retention, and Blue Ocean Score metrics per tag.
@@ -139,6 +163,8 @@ class MarketTrendAnalyzer:
         """
         if enriched_games_df.is_empty() or tags_df.is_empty():
             return pl.DataFrame()
+
+        recent_cutoff_year = (reference_year or current_year()) - 1
 
         filtered_tags = tags_df
         if subgenres_only:
@@ -153,7 +179,7 @@ class MarketTrendAnalyzer:
             .agg(
                 pl.len().alias("game_count"),
                 pl.col("release_year")
-                .filter(pl.col("release_year") >= 2025)
+                .filter(pl.col("release_year") >= recent_cutoff_year)
                 .len()
                 .alias("recent_releases_count"),
                 pl.col("estimated_owners_p50")
@@ -377,7 +403,7 @@ class MarketTrendAnalyzer:
 
             owners_vals = [int(g["estimated_owners_p50"] or 0) for g in g_list]
             rev_vals = [float(g["net_revenue_usd"] or 0.0) for g in g_list]
-            pair_median = int(round(float(np.median(owners_vals))))
+            pair_median = round(float(np.median(owners_vals)))
             pair_rev_median = round(float(np.median(rev_vals)), 2)
 
             base_t1 = single_medians.get(t1, pair_median)
@@ -423,11 +449,13 @@ class MarketTrendAnalyzer:
         price_usd: float = 19.99,
         target_review_score: float = 85.0,
         planned_updates_per_year: int = 6,
-    ) -> dict[str, Any]:
+        reference_year: int | None = None,
+    ) -> SimulationResult:
         """Simulate expected sales percentiles and net revenue for a hypothetical new game."""
         if enriched_games_df.is_empty() or tags_df.is_empty() or not selected_tags:
             return {}
 
+        ref_year = reference_year or current_year()
         chosen_set = set(selected_tags)
         tags_by_app: dict[int, set[str]] = {}
         for r in tags_df.to_dicts():
@@ -473,17 +501,23 @@ class MarketTrendAnalyzer:
 
         total_modifier = quality_mult * update_mult * price_elasticity
 
-        sim_p25 = int(round(base_p25 * total_modifier))
-        sim_p50 = int(round(base_p50 * total_modifier))
-        sim_p75 = int(round(base_p75 * total_modifier))
-        sim_p90 = int(round(base_p90 * total_modifier))
+        sim_p25 = round(base_p25 * total_modifier)
+        sim_p50 = round(base_p50 * total_modifier)
+        sim_p75 = round(base_p75 * total_modifier)
+        sim_p90 = round(base_p90 * total_modifier)
 
-        _, net_p25 = HybridSalesEstimator.compute_revenues(sim_p25, price_usd, release_year=2026)
-        gross_p50, net_p50 = HybridSalesEstimator.compute_revenues(
-            sim_p50, price_usd, release_year=2026
+        _, net_p25 = HybridSalesEstimator.compute_revenues(
+            sim_p25, price_usd, release_year=ref_year, reference_year=ref_year
         )
-        _, net_p75 = HybridSalesEstimator.compute_revenues(sim_p75, price_usd, release_year=2026)
-        _, net_p90 = HybridSalesEstimator.compute_revenues(sim_p90, price_usd, release_year=2026)
+        gross_p50, net_p50 = HybridSalesEstimator.compute_revenues(
+            sim_p50, price_usd, release_year=ref_year, reference_year=ref_year
+        )
+        _, net_p75 = HybridSalesEstimator.compute_revenues(
+            sim_p75, price_usd, release_year=ref_year, reference_year=ref_year
+        )
+        _, net_p90 = HybridSalesEstimator.compute_revenues(
+            sim_p90, price_usd, release_year=ref_year, reference_year=ref_year
+        )
 
         synergies_df = self.analyze_tag_synergies(enriched_games_df, tags_df, min_pair_count=2)
         recommended_tags: list[dict[str, Any]] = []

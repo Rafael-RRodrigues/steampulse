@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -80,7 +82,7 @@ class CollectionPipeline:
             await asyncio.sleep(0.12)
 
         enriched = dict(game)
-        enriched.pop("is_dlc", None)
+        enriched["is_dlc"] = is_dlc
         initial_tags: list[str] = list(enriched.pop("initial_tags", []))
 
         # Select the most complete verified global review count across Histogram, SteamSpy, and Store Tooltip
@@ -179,6 +181,7 @@ class CollectionPipeline:
         enrich with global review histograms, live CCU, 100-post developer announcements, and tags,
         store in DuckDB, and run the hybrid sales estimation model.
         """
+        started_at = datetime.now(UTC).replace(tzinfo=None)
         sem_steam = asyncio.Semaphore(14)
         sem_spy = asyncio.Semaphore(4)
 
@@ -250,10 +253,14 @@ class CollectionPipeline:
 
         enriched_games.sort(key=lambda x: int(x.get("top_seller_rank") or 9999))
 
-        self.db.reset_catalog()
-        n_games = self.db.upsert_games(enriched_games)
-        n_tags = self.db.upsert_tags(all_tags)
-        n_anns = self.db.upsert_announcements(all_announcements)
+        sync_stats = self.db.sync_catalog_snapshot(
+            enriched_games,
+            all_tags,
+            all_announcements,
+            scope=f"top_sellers:{limit}",
+            clear_previous_ranks=True,
+            started_at=started_at,
+        )
 
         games_df = self.db.fetch_games_df()
         anns_df = self.db.fetch_announcements_df()
@@ -261,14 +268,15 @@ class CollectionPipeline:
         n_est = self.db.upsert_sales_estimates(estimates)
 
         return {
-            "games_collected": n_games,
-            "tags_stored": n_tags,
-            "announcements_analyzed": n_anns,
+            "games_collected": int(sync_stats["games_stored"]),
+            "tags_stored": int(sync_stats["tags_stored"]),
+            "announcements_analyzed": int(sync_stats["announcements_stored"]),
             "sales_estimates_computed": n_est,
         }
 
     async def collect_single_app(self, app_id: int) -> dict[str, Any] | None:
         """Fetch, enrich, and estimate sales for an arbitrary Steam AppID on demand."""
+        started_at = datetime.now(UTC).replace(tzinfo=None)
         sem_steam = asyncio.Semaphore(5)
         sem_spy = asyncio.Semaphore(2)
 
@@ -311,9 +319,14 @@ class CollectionPipeline:
                 client, sem_steam, sem_spy, base_game
             )
 
-        self.db.upsert_games([eg])
-        self.db.upsert_tags(tags)
-        self.db.upsert_announcements(anns)
+        self.db.sync_catalog_snapshot(
+            [eg],
+            tags,
+            anns,
+            scope=f"on_demand:{app_id}",
+            clear_previous_ranks=False,
+            started_at=started_at,
+        )
 
         games_df = self.db.fetch_games_df()
         anns_df = self.db.fetch_announcements_df()

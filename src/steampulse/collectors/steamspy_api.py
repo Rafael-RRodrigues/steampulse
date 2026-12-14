@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 import httpx
 
 from steampulse.config import STEAMSPY_API_URL
+
+logger = logging.getLogger(__name__)
 
 _OWNERS_RANGE_RE = re.compile(r"([\d,]+)\s*\.\.\s*([\d,]+)")
 
@@ -21,7 +24,7 @@ def _parse_owners_midpoint(owners_str: str) -> int | None:
     high = int(match.group(2).replace(",", ""))
     if high <= 20_000 and low == 0:
         return None
-    return int(round((low + high) / 2.0))
+    return round((low + high) / 2.0)
 
 
 class SteamSpyClient:
@@ -67,5 +70,6 @@ class SteamSpyClient:
                 "owners_midpoint": _parse_owners_midpoint(owners_str),
                 "tags": tags,
             }
-        except Exception:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("Failed to fetch SteamSpy details for app_id=%s: %s", app_id, exc)
             return {}

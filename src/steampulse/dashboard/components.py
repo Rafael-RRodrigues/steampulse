@@ -15,7 +15,7 @@ def _clean_html(raw: str) -> str:
     return "\n".join(line.strip() for line in raw.splitlines() if line.strip())
 
 
-def format_compact(num: float | int | None, prefix: str = "") -> str:
+def format_compact(num: float | None, prefix: str = "") -> str:
     """Format large numbers compactly (e.g., $6.42B, 30.0M, 500K)."""
     if num is None:
         return "—"
@@ -1679,6 +1679,25 @@ def render_single_game_hero_card(g_row: dict[str, Any]) -> None:
         else '<span class="sp-pill sp-pill-blue">Hybrid ML + Boxleiter</span>'
     )
 
+    if gross > 0 and not is_free:
+        vat_refunds = max(0.0, gross * 0.16)
+        valve_cut = max(0.0, gross - net - vat_refunds)
+        net_pct = round((net / gross) * 100.0, 1)
+        valve_pct = round((valve_cut / gross) * 100.0, 1)
+        vat_pct = round(max(0.0, 100.0 - net_pct - valve_pct), 1)
+        seg_bar_html = (
+            f'<div class="sp-seg-bar">'
+            f'<div class="sp-seg-item" style="width:{net_pct}%; background:#818CF8;" '
+            f'title="Net Developer Revenue ({net_pct:.1f}%)"></div>'
+            f'<div class="sp-seg-item" style="width:{valve_pct}%; background:#2DD4BF;" '
+            f'title="Valve Tiered Platform Cut ({valve_pct:.1f}%)"></div>'
+            f'<div class="sp-seg-item" style="width:{vat_pct}%; background:#D9F938;" '
+            f'title="VAT &amp; Refunds ({vat_pct:.1f}%)"></div>'
+            f"</div>"
+        )
+    else:
+        seg_bar_html = ""
+
     hero_html = f"""
     <div class="sp-hero-grid">
         <div class="sp-bento-card" style="flex-direction:row; gap:16px; align-items:center;">
@@ -1724,11 +1743,7 @@ def render_single_game_hero_card(g_row: dict[str, Any]) -> None:
                     </div>
                 </div>
             </div>
-            <div class="sp-seg-bar">
-                <div class="sp-seg-item" style="width:48%; background:#818CF8;" title="Net Developer Revenue"></div>
-                <div class="sp-seg-item" style="width:30%; background:#2DD4BF;" title="Valve 30% Platform Cut"></div>
-                <div class="sp-seg-item" style="width:22%; background:#D9F938;" title="VAT, Regional Pricing &amp; Refunds"></div>
-            </div>
+            {seg_bar_html}
         </div>
     </div>
     """
@@ -1742,65 +1757,70 @@ def apply_executive_plotly_theme(
 ) -> go.Figure:
     """Style Plotly charts with generous margins, automargin axes, and zero title/legend collisions."""
     legend_cfg = (
-        dict(
-            orientation="h",
-            yanchor="top",
-            y=-0.20,
-            xanchor="center",
-            x=0.5,
-            font=dict(size=11, color="#475569"),
-        )
+        {
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.20,
+            "xanchor": "center",
+            "x": 0.5,
+            "font": {"size": 11, "color": "#475569"},
+        }
         if show_legend_bottom
-        else dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.01,
-            xanchor="right",
-            x=1.0,
-            font=dict(size=11, color="#475569"),
-        )
+        else {
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.01,
+            "xanchor": "right",
+            "x": 1.0,
+            "font": {"size": 11, "color": "#475569"},
+        }
     )
 
     fig.update_layout(
         template="plotly_white",
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
-        font=dict(
-            family="Plus Jakarta Sans, Inter, sans-serif",
-            color="#1E293B",
-            size=12,
-        ),
-        title=dict(
-            font=dict(
-                family="Plus Jakarta Sans, Inter, sans-serif",
-                color="#0F172A",
-                size=14,
-            ),
-            x=0.0,
-            xanchor="left",
-            y=0.97,
-            yanchor="top",
-        ),
+        font={
+            "family": "Plus Jakarta Sans, Inter, sans-serif",
+            "color": "#1E293B",
+            "size": 12,
+        },
+        title={
+            "font": {
+                "family": "Plus Jakarta Sans, Inter, sans-serif",
+                "color": "#0F172A",
+                "size": 14,
+            },
+            "x": 0.0,
+            "xanchor": "left",
+            "y": 0.97,
+            "yanchor": "top",
+        },
         height=height,
-        margin=dict(l=16, r=20, t=58 if show_legend_bottom else 76, b=56 if show_legend_bottom else 32),
+        margin={
+            "l": 16,
+            "r": 20,
+            "t": 58 if show_legend_bottom else 76,
+            "b": 56 if show_legend_bottom else 32,
+        },
         legend=legend_cfg,
-        hoverlabel=dict(
-            bgcolor="#141619",
-            font_size=12,
-            font_family="Plus Jakarta Sans, sans-serif",
-            font_color="#F8FAFC",
-        ),
-        xaxis=dict(
-            automargin=True,
-            gridcolor="#F1F5F9",
-            linecolor="#E2E8F0",
-            zerolinecolor="#E2E8F0",
-        ),
-        yaxis=dict(
-            automargin=True,
-            gridcolor="#F1F5F9",
-            linecolor="#E2E8F0",
-            zerolinecolor="#E2E8F0",
-        ),
+        hoverlabel={
+            "bgcolor": "#141619",
+            "font_size": 12,
+            "font_family": "Plus Jakarta Sans, sans-serif",
+            "font_color": "#F8FAFC",
+        },
+        xaxis={
+            "automargin": True,
+            "gridcolor": "#F1F5F9",
+            "linecolor": "#E2E8F0",
+            "zerolinecolor": "#E2E8F0",
+        },
+        yaxis={
+            "automargin": True,
+            "gridcolor": "#F1F5F9",
+            "linecolor": "#E2E8F0",
+            "zerolinecolor": "#E2E8F0",
+        },
     )
     return fig
