@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -576,3 +576,185 @@ class SteamPulseDB:
                          COALESCE(s.estimated_owners_p50, g.total_reviews * 30) DESC
                 """
             ).pl()
+
+    def insert_ccu_snapshots(
+        self, snapshots: list[tuple[int, datetime, int]]
+    ) -> int:
+        """Atomically insert or replace explicit (app_id, captured_at, ccu) snapshots."""
+        if not snapshots:
+            return 0
+        cleaned = [
+            (
+                int(app_id),
+                ts.replace(tzinfo=None) if ts.tzinfo is not None else ts,
+                max(int(ccu), 0),
+            )
+            for app_id, ts, ccu in snapshots
+        ]
+        with self.connect() as conn:
+            conn.execute("BEGIN TRANSACTION;")
+            try:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO ccu_snapshots (app_id, captured_at, ccu) VALUES (?, ?, ?)",
+                    cleaned,
+                )
+                conn.execute("COMMIT;")
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+        return len(cleaned)
+
+    def fetch_ccu_snapshots_df(
+        self,
+        app_id: int | None = None,
+        days: int | None = None,
+    ) -> pl.DataFrame:
+        """Return historical CCU snapshots joined with game names, ordered chronologically."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if app_id is not None:
+            clauses.append("c.app_id = ?")
+            params.append(int(app_id))
+        if days is not None and days > 0:
+            cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=int(days))
+            clauses.append("c.captured_at >= ?")
+            params.append(cutoff)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        query = f"""
+            SELECT
+                c.app_id,
+                COALESCE(g.name, 'App ' || CAST(c.app_id AS VARCHAR)) AS name,
+                c.captured_at,
+                c.ccu
+            FROM ccu_snapshots c
+            LEFT JOIN games g ON c.app_id = g.app_id
+            {where_sql}
+            ORDER BY c.captured_at ASC, c.app_id ASC
+        """
+        with self.connect(read_only=True) as conn:
+            return conn.sql(query, params=params).pl()
+
+    def fetch_ccu_velocity_df(
+        self,
+        reference_time: datetime | None = None,
+        min_snapshots: int = 1,
+    ) -> pl.DataFrame:
+        """
+        Compute per-game CCU historical statistics, 7-day & 30-day momentum,
+        and daily CCU velocity from persisted `ccu_snapshots`.
+        """
+        params: list[Any] = []
+        upper_filter = ""
+        if reference_time is not None:
+            ref_ts = (
+                reference_time.replace(tzinfo=None)
+                if reference_time.tzinfo is not None
+                else reference_time
+            )
+            upper_filter = "WHERE c.captured_at <= ?"
+            params.append(ref_ts)
+
+        params.append(max(int(min_snapshots), 1))
+        query = f"""
+            WITH ranked AS (
+                SELECT
+                    c.app_id,
+                    c.captured_at,
+                    c.ccu,
+                    COUNT(*) OVER (PARTITION BY c.app_id) AS snapshots_count,
+                    MIN(c.captured_at) OVER (PARTITION BY c.app_id) AS first_captured_at,
+                    MAX(c.captured_at) OVER (PARTITION BY c.app_id) AS latest_captured_at,
+                    MAX(c.ccu) OVER (PARTITION BY c.app_id) AS peak_snapshot_ccu,
+                    AVG(c.ccu) OVER (PARTITION BY c.app_id) AS avg_snapshot_ccu,
+                    ROW_NUMBER() OVER (PARTITION BY c.app_id ORDER BY c.captured_at DESC) AS rn_desc
+                FROM ccu_snapshots c
+                {upper_filter}
+            ),
+            base AS (
+                SELECT
+                    app_id,
+                    MAX(CASE WHEN rn_desc = 1 THEN ccu END) AS latest_ccu,
+                    MAX(CASE WHEN rn_desc = 2 THEN ccu END) AS previous_ccu,
+                    MAX(CASE WHEN rn_desc = 2 THEN captured_at END) AS previous_captured_at,
+                    MAX(snapshots_count) AS snapshots_count,
+                    MAX(first_captured_at) AS first_captured_at,
+                    MAX(latest_captured_at) AS latest_captured_at,
+                    MAX(peak_snapshot_ccu) AS peak_snapshot_ccu,
+                    ROUND(MAX(avg_snapshot_ccu), 1) AS avg_snapshot_ccu
+                FROM ranked
+                GROUP BY app_id
+            ),
+            win7 AS (
+                SELECT
+                    app_id,
+                    ccu AS baseline_7d_ccu,
+                    captured_at AS baseline_7d_at,
+                    ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY captured_at ASC) AS rn
+                FROM ranked
+                WHERE captured_at < latest_captured_at
+                  AND captured_at >= latest_captured_at - INTERVAL '7 days 12 hours'
+            ),
+            win30 AS (
+                SELECT
+                    app_id,
+                    ccu AS baseline_30d_ccu,
+                    captured_at AS baseline_30d_at,
+                    ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY captured_at ASC) AS rn
+                FROM ranked
+                WHERE captured_at < latest_captured_at
+                  AND captured_at >= latest_captured_at - INTERVAL '30 days 12 hours'
+            )
+            SELECT
+                b.app_id,
+                COALESCE(g.name, 'App ' || CAST(b.app_id AS VARCHAR)) AS name,
+                g.top_seller_rank,
+                COALESCE(g.data_source, 'unknown') AS data_source,
+                b.snapshots_count,
+                b.first_captured_at,
+                b.latest_captured_at,
+                b.latest_ccu,
+                b.previous_ccu,
+                b.peak_snapshot_ccu,
+                b.avg_snapshot_ccu,
+                (b.latest_ccu - b.previous_ccu) AS delta_prev,
+                ROUND(
+                    ((b.latest_ccu - b.previous_ccu) * 100.0) / NULLIF(b.previous_ccu, 0),
+                    2
+                ) AS momentum_prev_pct,
+                w7.baseline_7d_ccu,
+                (b.latest_ccu - w7.baseline_7d_ccu) AS delta_7d,
+                ROUND(
+                    ((b.latest_ccu - w7.baseline_7d_ccu) * 100.0) / NULLIF(w7.baseline_7d_ccu, 0),
+                    2
+                ) AS momentum_7d_pct,
+                w30.baseline_30d_ccu,
+                (b.latest_ccu - w30.baseline_30d_ccu) AS delta_30d,
+                ROUND(
+                    ((b.latest_ccu - w30.baseline_30d_ccu) * 100.0) / NULLIF(w30.baseline_30d_ccu, 0),
+                    2
+                ) AS momentum_30d_pct,
+                ROUND(
+                    (b.latest_ccu - COALESCE(w7.baseline_7d_ccu, w30.baseline_30d_ccu, b.previous_ccu))
+                    / GREATEST(
+                        date_diff(
+                            'second',
+                            COALESCE(w7.baseline_7d_at, w30.baseline_30d_at, b.previous_captured_at),
+                            b.latest_captured_at
+                        ) / 86400.0,
+                        1.0 / 24.0
+                    ),
+                    1
+                ) AS ccu_velocity_per_day
+            FROM base b
+            LEFT JOIN games g ON b.app_id = g.app_id
+            LEFT JOIN win7 w7 ON b.app_id = w7.app_id AND w7.rn = 1
+            LEFT JOIN win30 w30 ON b.app_id = w30.app_id AND w30.rn = 1
+            WHERE b.snapshots_count >= ?
+            ORDER BY b.snapshots_count DESC,
+                     ABS(COALESCE(b.latest_ccu - w7.baseline_7d_ccu, b.latest_ccu - w30.baseline_30d_ccu, b.latest_ccu - b.previous_ccu, 0)) DESC,
+                     b.latest_ccu DESC
+        """
+        with self.connect(read_only=True) as conn:
+            return conn.sql(query, params=params).pl()
+

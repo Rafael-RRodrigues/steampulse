@@ -293,19 +293,27 @@ class MarketTrendAnalyzer:
         enriched_games_df: pl.DataFrame,
         tags_df: pl.DataFrame,
         selected_tags: list[str] | None = None,
+        subgenres_only: bool = False,
+        min_games_per_year: int = 1,
     ) -> pl.DataFrame:
         """Generate yearly time-series metrics per tag."""
         if enriched_games_df.is_empty() or tags_df.is_empty():
             return pl.DataFrame()
 
-        joined = tags_df.join(enriched_games_df, on="app_id", how="inner")
+        active_tags = tags_df
+        if subgenres_only:
+            active_tags = active_tags.filter(~pl.col("tag").is_in(list(BROAD_DESCRIPTOR_TAGS)))
+
+        joined = active_tags.join(enriched_games_df, on="app_id", how="inner").filter(
+            pl.col("release_year").is_not_null() & (pl.col("release_year") > 1995)
+        )
         if selected_tags:
             joined = joined.filter(pl.col("tag").is_in(selected_tags))
 
         if joined.is_empty():
             return pl.DataFrame()
 
-        return (
+        agg = (
             joined.group_by(["tag", "release_year"])
             .agg(
                 pl.len().alias("releases_count"),
@@ -322,6 +330,115 @@ class MarketTrendAnalyzer:
                 .alias("hit_rate_100k_pct"),
             )
             .sort(["tag", "release_year"])
+        )
+        if min_games_per_year > 1:
+            agg = agg.filter(pl.col("releases_count") >= min_games_per_year)
+        return agg
+
+    def summarize_yearly_momentum(
+        self,
+        yearly_trends_df: pl.DataFrame,
+        min_years: int = 2,
+    ) -> pl.DataFrame:
+        """
+        Classify tags/subgenres into Rising, Steady, or Declining trajectories by
+        comparing earlier release cohorts against recent release cohorts.
+        """
+        if yearly_trends_df.is_empty():
+            return pl.DataFrame()
+
+        by_tag: dict[str, list[dict[str, Any]]] = {}
+        for row in yearly_trends_df.sort(["tag", "release_year"]).to_dicts():
+            by_tag.setdefault(str(row["tag"]), []).append(row)
+
+        summary_rows: list[dict[str, Any]] = []
+        for tag, rows in by_tag.items():
+            if len(rows) < min_years:
+                continue
+
+            mid = max(1, len(rows) // 2)
+            earlier = rows[:mid]
+            recent = rows[mid:]
+
+            earlier_rel = sum(int(r.get("releases_count") or 0) for r in earlier)
+            recent_rel = sum(int(r.get("releases_count") or 0) for r in recent)
+            earlier_avg_rel = earlier_rel / max(len(earlier), 1)
+            recent_avg_rel = recent_rel / max(len(recent), 1)
+            supply_change_pct = round(
+                ((recent_avg_rel - earlier_avg_rel) / max(earlier_avg_rel, 0.5)) * 100.0,
+                1,
+            )
+
+            earlier_rev = round(
+                float(np.median([float(r.get("median_net_revenue_usd") or 0.0) for r in earlier])),
+                2,
+            )
+            recent_rev = round(
+                float(np.median([float(r.get("median_net_revenue_usd") or 0.0) for r in recent])),
+                2,
+            )
+            if earlier_rev > 0.0:
+                rev_change_pct = round(((recent_rev - earlier_rev) / earlier_rev) * 100.0, 1)
+            elif recent_rev > 0.0:
+                rev_change_pct = 100.0
+            else:
+                rev_change_pct = 0.0
+
+            earlier_own = round(
+                float(np.median([int(r.get("median_owners") or 0) for r in earlier]))
+            )
+            recent_own = round(
+                float(np.median([int(r.get("median_owners") or 0) for r in recent]))
+            )
+            if earlier_own > 0:
+                owners_change_pct = round(((recent_own - earlier_own) / earlier_own) * 100.0, 1)
+            elif recent_own > 0:
+                owners_change_pct = 100.0
+            else:
+                owners_change_pct = 0.0
+
+            primary_demand_delta = (
+                rev_change_pct if (earlier_rev > 0.0 or recent_rev > 0.0) else owners_change_pct
+            )
+            if (
+                (primary_demand_delta >= 15.0 and owners_change_pct >= 0.0)
+                or (supply_change_pct >= 25.0 and primary_demand_delta >= -10.0)
+                or primary_demand_delta >= 25.0
+            ):
+                direction = "Rising"
+            elif (primary_demand_delta <= -15.0 and owners_change_pct < 0.0) or primary_demand_delta <= -25.0:
+                direction = "Declining"
+            else:
+                direction = "Steady"
+
+            momentum_score = round(primary_demand_delta * 0.65 + supply_change_pct * 0.35, 1)
+            summary_rows.append(
+                {
+                    "tag": tag,
+                    "years_active": len(rows),
+                    "first_year": int(rows[0]["release_year"]),
+                    "latest_year": int(rows[-1]["release_year"]),
+                    "total_releases": earlier_rel + recent_rel,
+                    "earlier_releases": earlier_rel,
+                    "recent_releases": recent_rel,
+                    "earlier_median_net_rev_usd": earlier_rev,
+                    "recent_median_net_rev_usd": recent_rev,
+                    "revenue_change_pct": rev_change_pct,
+                    "earlier_median_owners": earlier_own,
+                    "recent_median_owners": recent_own,
+                    "owners_change_pct": owners_change_pct,
+                    "supply_change_pct": supply_change_pct,
+                    "trend_direction": direction,
+                    "momentum_score": momentum_score,
+                }
+            )
+
+        if not summary_rows:
+            return pl.DataFrame()
+
+        return pl.DataFrame(summary_rows).sort(
+            by=["momentum_score", "recent_median_net_rev_usd"],
+            descending=[True, True],
         )
 
     def analyze_price_brackets(self, enriched_games_df: pl.DataFrame) -> pl.DataFrame:

@@ -23,6 +23,7 @@ from steampulse.dashboard.components import (
     inject_custom_css,
     render_bento_summary_and_donuts,
     render_calibration_metrics_row,
+    render_ccu_velocity_card,
     render_dark_cohort_card,
     render_milestone_feed_list,
     render_milestone_spotlight_grid,
@@ -32,6 +33,7 @@ from steampulse.dashboard.components import (
     render_single_game_hero_card,
     render_sparkline_kpi_row,
     render_top_header,
+    render_yearly_momentum_strip,
 )
 from steampulse.storage.db import SteamPulseDB
 
@@ -64,6 +66,15 @@ def load_data(db_path: str) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
 def load_calibration_metrics(db_path: str) -> dict[str, object] | None:
     db = SteamPulseDB(db_path=db_path)
     return db.fetch_latest_calibration_metrics()
+
+
+@st.cache_data(ttl=300)
+def load_ccu_telemetry(db_path: str) -> tuple[pl.DataFrame, pl.DataFrame]:
+    db = SteamPulseDB(db_path=db_path)
+    return (
+        db.fetch_ccu_snapshots_df(days=90),
+        db.fetch_ccu_velocity_df(),
+    )
 
 
 def _compute_donut_segments(
@@ -193,6 +204,7 @@ def main() -> None:
             )
             load_data.clear()
             load_calibration_metrics.clear()
+            load_ccu_telemetry.clear()
             st.success(
                 f"Synced {summary['games_collected']} games & "
                 f"{summary['announcements_analyzed']} posts!"
@@ -210,6 +222,7 @@ def main() -> None:
                 if res:
                     load_data.clear()
                     load_calibration_metrics.clear()
+                    load_ccu_telemetry.clear()
                     st.success(f"Added {res['name']}!")
                     st.rerun()
                 else:
@@ -390,6 +403,58 @@ def main() -> None:
                     apply_executive_plotly_theme(fig_top_sub, height=370, show_legend_bottom=True),
                     use_container_width=True,
                 )
+
+        ccu_snapshots_df, ccu_velocity_df = load_ccu_telemetry(str(db.db_path))
+        if not ccu_velocity_df.is_empty():
+            max_snaps = int(ccu_velocity_df["snapshots_count"].max() or 1)
+            col_vel, col_ccu_chart = st.columns([1.0, 1.35])
+            with col_vel:
+                render_ccu_velocity_card(ccu_velocity_df.to_dicts(), max_snapshots=max_snaps)
+            with col_ccu_chart:
+                top_ccu_ids = ccu_velocity_df.head(6)["app_id"].to_list()
+                if max_snaps >= 2 and not ccu_snapshots_df.is_empty():
+                    hist_pd = ccu_snapshots_df.filter(pl.col("app_id").is_in(top_ccu_ids)).to_pandas()
+                    fig_ccu_hist = px.line(
+                        hist_pd,
+                        x="captured_at",
+                        y="ccu",
+                        color="name",
+                        markers=True,
+                        title="Live CCU Historical Trajectory (ccu_snapshots)",
+                        labels={"captured_at": "Snapshot UTC", "ccu": "Concurrent Players", "name": ""},
+                    )
+                    fig_ccu_hist.update_traces(line={"width": 2.4}, marker={"size": 6})
+                    st.plotly_chart(
+                        apply_executive_plotly_theme(
+                            fig_ccu_hist, height=380, show_legend_bottom=True
+                        ),
+                        use_container_width=True,
+                        config={"displayModeBar": False},
+                    )
+                else:
+                    base_pd = (
+                        ccu_velocity_df.sort("latest_ccu", descending=True)
+                        .head(8)
+                        .to_pandas()
+                        .sort_values("latest_ccu", ascending=True)
+                    )
+                    fig_ccu_base = px.bar(
+                        base_pd,
+                        x="latest_ccu",
+                        y="name",
+                        orientation="h",
+                        color_discrete_sequence=["#2563EB"],
+                        title="Latest CCU Snapshot Baseline (Run Syncs to Track 7d/30d Velocity)",
+                        labels={"latest_ccu": "Live Concurrent Players", "name": ""},
+                    )
+                    fig_ccu_base.update_yaxes(categoryorder="total ascending")
+                    st.plotly_chart(
+                        apply_executive_plotly_theme(
+                            fig_ccu_base, height=380, show_legend_bottom=False
+                        ),
+                        use_container_width=True,
+                        config={"displayModeBar": False},
+                    )
 
         render_saas_games_table(
             games_df.sort("net_revenue_usd", descending=True).head(15).to_dicts(),
@@ -573,6 +638,44 @@ def main() -> None:
             g_row = games_df.filter(pl.col("app_id") == sel_appid).to_dicts()[0]
             render_single_game_hero_card(g_row)
 
+            ccu_snapshots_df, ccu_velocity_df = load_ccu_telemetry(str(db.db_path))
+            game_ccu = ccu_snapshots_df.filter(pl.col("app_id") == sel_appid)
+            if game_ccu.height >= 2:
+                vel_match = ccu_velocity_df.filter(pl.col("app_id") == sel_appid)
+                subtitle_parts: list[str] = []
+                if not vel_match.is_empty():
+                    vr = vel_match.to_dicts()[0]
+                    if vr.get("momentum_7d_pct") is not None:
+                        subtitle_parts.append(f"7d: {float(vr['momentum_7d_pct']):+.1f}%")
+                    if vr.get("momentum_30d_pct") is not None:
+                        subtitle_parts.append(f"30d: {float(vr['momentum_30d_pct']):+.1f}%")
+                    if vr.get("ccu_velocity_per_day") is not None:
+                        subtitle_parts.append(
+                            f"Velocity: {float(vr['ccu_velocity_per_day']):+,.1f} CCU/day"
+                        )
+                vel_suffix = f" ({' • '.join(subtitle_parts)})" if subtitle_parts else ""
+                fig_game_ccu = px.area(
+                    game_ccu.to_pandas(),
+                    x="captured_at",
+                    y="ccu",
+                    markers=True,
+                    title=f"Live CCU Snapshot History — {g_row['name']}{vel_suffix}",
+                    labels={"captured_at": "Snapshot UTC", "ccu": "Concurrent Players"},
+                    color_discrete_sequence=["#2563EB"],
+                )
+                fig_game_ccu.update_traces(line={"width": 2.4}, fillcolor="rgba(37, 99, 235, 0.12)")
+                st.plotly_chart(
+                    apply_executive_plotly_theme(fig_game_ccu, height=280, show_legend_bottom=False),
+                    use_container_width=True,
+                    config={"displayModeBar": False},
+                )
+            elif game_ccu.height == 1:
+                snap_row = game_ccu.to_dicts()[0]
+                st.caption(
+                    f"Latest CCU Snapshot: {int(snap_row['ccu']):,} concurrent players "
+                    f"(captured {str(snap_row['captured_at'])[:16]} UTC — subsequent syncs build historical curve)."
+                )
+
             game_anns = anns_df.filter(pl.col("app_id") == sel_appid)
             if not game_anns.is_empty():
                 st.dataframe(
@@ -738,6 +841,114 @@ def main() -> None:
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )
+
+        yearly_df = analyzer.analyze_yearly_trends(
+            games_df,
+            tags_df,
+            subgenres_only=bool(subgenres_only),
+        )
+        if not yearly_df.is_empty():
+            st.markdown(
+                """
+                <div class="sp-bento-card" style="padding:14px 20px; margin:8px 0 14px 0;">
+                    <div class="sp-bento-card-title" style="margin-bottom:4px;">📈 Yearly Subgenre Trajectory (Release-Year Cohorts)</div>
+                    <div style="font-size:0.78rem; color:#64748B;">
+                        Inspect rising vs. declining subgenres across Steam release years via historical cohort demand and launch supply.
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            yearly_mom_df = analyzer.summarize_yearly_momentum(yearly_df, min_years=2)
+            if not yearly_mom_df.is_empty():
+                render_yearly_momentum_strip(yearly_mom_df.to_dicts())
+
+            all_yr_tags = sorted(yearly_df["tag"].unique().to_list())
+            multi_yr_tags = (
+                yearly_mom_df["tag"].to_list() if not yearly_mom_df.is_empty() else all_yr_tags
+            )
+            default_yr_tags = multi_yr_tags[:5] if multi_yr_tags else all_yr_tags[:5]
+
+            yc1, yc2 = st.columns([2.2, 1.0])
+            sel_yr_tags = yc1.multiselect(
+                "Subgenres to Compare Across Release Years",
+                options=all_yr_tags,
+                default=default_yr_tags,
+            )
+            yr_metric_map = {
+                "Median Net Revenue ($)": "median_net_revenue_usd",
+                "Median Owners (P50)": "median_owners",
+                "Releases Count (Supply)": "releases_count",
+                "Hit Rate (>100K %)": "hit_rate_100k_pct",
+            }
+            yr_metric_lbl = yc2.selectbox(
+                "Yearly Cohort Metric",
+                options=list(yr_metric_map.keys()),
+                index=0,
+            )
+            yr_metric_col = yr_metric_map[yr_metric_lbl]
+
+            if sel_yr_tags:
+                yr_plot_pd = (
+                    yearly_df.filter(pl.col("tag").is_in(sel_yr_tags))
+                    .sort(["tag", "release_year"])
+                    .to_pandas()
+                )
+                fig_yearly = px.line(
+                    yr_plot_pd,
+                    x="release_year",
+                    y=yr_metric_col,
+                    color="tag",
+                    markers=True,
+                    title=f"Subgenre Performance by Release Year — {yr_metric_lbl}",
+                    labels={
+                        "release_year": "Release Year",
+                        yr_metric_col: yr_metric_lbl,
+                        "tag": "",
+                    },
+                )
+                fig_yearly.update_traces(line={"width": 2.5}, marker={"size": 7})
+                fig_yearly.update_xaxes(dtick=1)
+                if yr_metric_col == "median_net_revenue_usd":
+                    fig_yearly.update_yaxes(tickprefix="$")
+                elif yr_metric_col == "hit_rate_100k_pct":
+                    fig_yearly.update_yaxes(ticksuffix="%")
+                st.plotly_chart(
+                    apply_executive_plotly_theme(fig_yearly, height=430, show_legend_bottom=True),
+                    use_container_width=True,
+                    config={"displayModeBar": False},
+                )
+
+            if not yearly_mom_df.is_empty():
+                mom_pd = yearly_mom_df.select(
+                    [
+                        pl.col("tag").alias("Subgenre"),
+                        pl.col("trend_direction").alias("Trajectory"),
+                        pl.col("first_year").alias("First Year"),
+                        pl.col("latest_year").alias("Latest Year"),
+                        pl.col("total_releases").alias("Releases"),
+                        pl.col("earlier_median_net_rev_usd").alias("Earlier Med. Net ($)"),
+                        pl.col("recent_median_net_rev_usd").alias("Recent Med. Net ($)"),
+                        pl.col("revenue_change_pct").alias("Rev Δ %"),
+                        pl.col("supply_change_pct").alias("Supply Δ %"),
+                    ]
+                ).to_pandas()
+                st.dataframe(
+                    mom_pd,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=300,
+                    column_config={
+                        "Earlier Med. Net ($)": st.column_config.NumberColumn(
+                            "Earlier Med. Net ($)", format="$%,.0f"
+                        ),
+                        "Recent Med. Net ($)": st.column_config.NumberColumn(
+                            "Recent Med. Net ($)", format="$%,.0f"
+                        ),
+                        "Rev Δ %": st.column_config.NumberColumn("Rev Δ %", format="%+.1f%%"),
+                        "Supply Δ %": st.column_config.NumberColumn("Supply Δ %", format="%+.1f%%"),
+                    },
+                )
 
     # =========================================================================
     # PAGE 5: NEW GAME CONCEPT MARKET SIMULATOR

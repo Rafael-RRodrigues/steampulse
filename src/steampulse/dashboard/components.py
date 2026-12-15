@@ -805,6 +805,7 @@ def inject_custom_css() -> None:
     .sp-pill-blue    { background: #DBEAFE; color: #1D4ED8; }
     .sp-pill-purple  { background: #F3E8FF; color: #7E22CE; }
     .sp-pill-amber   { background: #FEF3C7; color: #B45309; }
+    .sp-pill-rose    { background: #FEE2E2; color: #B91C1C; }
     .sp-pill-dark    { background: #18181B; color: #F8FAFC; border-radius: 6px; }
     .sp-pill-slate   { background: #F1F5F9; color: #475569; }
 
@@ -1983,3 +1984,150 @@ def apply_executive_plotly_theme(
         },
     )
     return fig
+
+
+def render_ccu_velocity_card(
+    velocity_rows: list[dict[str, Any]],
+    max_snapshots: int = 1,
+) -> None:
+    """Render an Executive Bento card summarizing historical CCU velocity (7d / 30d momentum)."""
+    if not velocity_rows:
+        return
+
+    multi_sync = max_snapshots >= 2
+    badge_txt = f"{max_snapshots} Syncs • 7d / 30d" if multi_sync else "1 Sync Baseline"
+    badge_bg = "#D9F938" if multi_sync else "#F1F5F9"
+    badge_fg = "#141619" if multi_sync else "#475569"
+
+    notice_html = ""
+    if not multi_sync:
+        notice_html = (
+            '<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; '
+            'padding:9px 12px; font-size:0.75rem; color:#475569; margin-bottom:10px;">'
+            "Single CCU snapshot captured per title. Subsequent <b>Sync Steam Telemetry</b> runs "
+            "automatically unlock 7-day &amp; 30-day velocity trends."
+            "</div>"
+        )
+
+    items_html: list[str] = []
+    for r in velocity_rows[:7]:
+        app_id = int(r["app_id"])
+        raw_name = str(r.get("name") or f"App #{app_id}")
+        name = html.escape(raw_name)
+        latest_ccu = int(r.get("latest_ccu") or 0)
+        snaps = int(r.get("snapshots_count") or 1)
+        m7 = r.get("momentum_7d_pct")
+        m30 = r.get("momentum_30d_pct")
+        m_prev = r.get("momentum_prev_pct")
+        vel = r.get("ccu_velocity_per_day")
+
+        primary_pct = m7 if m7 is not None else (m30 if m30 is not None else m_prev)
+        window_lbl = "7d" if m7 is not None else ("30d" if m30 is not None else "prev")
+
+        if primary_pct is not None:
+            pct_f = float(primary_pct)
+            pill_cls = "sp-pill sp-pill-emerald" if pct_f >= 0 else "sp-pill sp-pill-rose"
+            pill_html = f'<span class="{pill_cls}">{window_lbl} {pct_f:+.1f}%</span>'
+        else:
+            pill_html = f'<span class="sp-pill sp-pill-slate">{snaps} snap</span>'
+
+        if m30 is not None and m7 is not None:
+            sub_txt = f"30d: {float(m30):+.1f}% • {float(vel or 0.0):+,.0f}/d"
+        elif vel is not None:
+            sub_txt = f"Velocity: {float(vel):+,.1f} CCU/d • {snaps} snaps"
+        else:
+            peak_snap = int(r.get("peak_snapshot_ccu") or latest_ccu)
+            sub_txt = f"Peak Snapshot: {peak_snap:,} CCU"
+
+        thumb_html = _steam_thumb_html(app_id, raw_name, width=46, height=26)
+        items_html.append(
+            f"""
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 4px; border-bottom:1px solid #F1F5F9;">
+                <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
+                    {thumb_html}
+                    <div style="min-width:0;">
+                        <div style="font-weight:700; font-size:0.82rem; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{name}</div>
+                        <div style="font-size:0.70rem; color:#64748B;">{html.escape(sub_txt)}</div>
+                    </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                    <span style="font-weight:800; font-size:0.84rem; color:#0F172A; font-variant-numeric:tabular-nums;">{latest_ccu:,}</span>
+                    {pill_html}
+                </div>
+            </div>
+            """
+        )
+
+    card_html = f"""
+    <div class="sp-bento-card" style="height:100%;">
+        <div class="sp-bento-card-title">
+            <span>⚡ Live CCU Velocity</span>
+            <span style="background:{badge_bg}; color:{badge_fg}; font-size:0.70rem; font-weight:800; padding:4px 10px; border-radius:8px; white-space:nowrap;">
+                {html.escape(badge_txt)}
+            </span>
+        </div>
+        {notice_html}
+        <div style="max-height:330px; overflow-y:auto;">
+            {''.join(items_html)}
+        </div>
+    </div>
+    """
+    st.markdown(_clean_html(card_html), unsafe_allow_html=True)
+
+
+def render_yearly_momentum_strip(momentum_rows: list[dict[str, Any]]) -> None:
+    """Render an Executive Bento strip contrasting Rising vs. Declining subgenres across release years."""
+    if not momentum_rows:
+        return
+
+    rising = [r for r in momentum_rows if r.get("trend_direction") == "Rising"][:3]
+    declining = sorted(
+        [r for r in momentum_rows if r.get("trend_direction") == "Declining"],
+        key=lambda r: float(r.get("momentum_score") or 0.0),
+    )[:3]
+
+    def _build_column(title: str, items: list[dict[str, Any]], is_rising: bool) -> str:
+        pill_cls = "sp-pill sp-pill-emerald" if is_rising else "sp-pill sp-pill-rose"
+        accent = "#10B981" if is_rising else "#EF4444"
+        if not items:
+            body = '<div style="font-size:0.78rem; color:#64748B;">No subgenres currently meet this threshold.</div>'
+        else:
+            rows_html = []
+            for r in items:
+                tag = html.escape(str(r["tag"]))
+                span = f"{int(r['first_year'])}–{int(r['latest_year'])}"
+                rev_delta = float(r.get("revenue_change_pct") or 0.0)
+                sup_delta = float(r.get("supply_change_pct") or 0.0)
+                med_recent = format_compact(float(r.get("recent_median_net_rev_usd") or 0.0), "$")
+                arrow = "↑" if rev_delta >= 0 else "↓"
+                rows_html.append(
+                    f"""
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid #F1F5F9;">
+                        <div style="min-width:0;">
+                            <div style="font-weight:700; font-size:0.83rem; color:#0F172A;">{tag}</div>
+                            <div style="font-size:0.70rem; color:#64748B;">{span} • Recent Med. Net {med_recent} • Supply {sup_delta:+.0f}%</div>
+                        </div>
+                        <span class="{pill_cls}">{arrow} {rev_delta:+.1f}% Rev</span>
+                    </div>
+                    """
+                )
+            body = "".join(rows_html)
+
+        return f"""
+        <div class="sp-bento-card" style="border-top:3px solid {accent};">
+            <div class="sp-bento-card-title" style="margin-bottom:8px;">
+                <span>{html.escape(title)}</span>
+                <span class="{pill_cls}">{len(items)} Highlighted</span>
+            </div>
+            {body}
+        </div>
+        """
+
+    html_block = f"""
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px; margin-bottom:16px;">
+        {_build_column("📈 Rising Subgenres (Release-Year Momentum)", rising, True)}
+        {_build_column("📉 Cooling / Declining Subgenres", declining, False)}
+    </div>
+    """
+    st.markdown(_clean_html(html_block), unsafe_allow_html=True)
+

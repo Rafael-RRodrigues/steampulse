@@ -70,6 +70,7 @@ It collects live data from Steam's **Top Sellers** and official APIs (`Storefron
     ├── test_phase0_improvements.py    # Phase 0 correctness, marginal tiers & atomic sync tests
     ├── test_sales_estimator.py        # Residual CV calibration, zero-leakage & benchmark tests
     ├── test_simulator_bias.py         # Broad Steam sampling & survivorship-bias control tests
+    ├── test_historical_telemetry.py   # CCU velocity queries & yearly subgenre momentum tests
     ├── test_static_exporter.py        # Static GitHub Pages bundle & JS parity tests
     ├── test_collectors.py             # Mocked HTTP retry, HTML parser, rate-limiter & pipeline tests
     └── test_cli.py                    # Typer CLI smoke & functional tests
@@ -125,24 +126,24 @@ GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github
 
 > Full technical audit, architecture diagram, and sprint plan: [**`docs/ENGINEERING_REVIEW_AND_PLAN.md`**](docs/ENGINEERING_REVIEW_AND_PLAN.md)
 
-### Current Engineering Status (`v0.4.0`)
+### Current Engineering Status (`v0.5.0`)
 
-- **Completed in `v0.1.0` – `v0.4.0`:**
+- **Completed in `v0.1.0` – `v0.5.0`:**
   - Fixed Concept Simulator comparable-games key mismatch, replaced destructive `reset_catalog()` with atomic `sync_catalog_snapshot()` + `collection_runs`, removed hardcoded calendar years, implemented continuous marginal Valve revenue tiers, and persisted `is_dlc` in DuckDB.
   - Added resilient HTTP retry/backoff (`429 Retry-After`, `5xx`, timeouts), smooth `AsyncRateLimiter` (~1 req/sec) for SteamSpy, structured stdlib `HTMLParser` for Top Sellers markup, proportional Cyrillic filtering, and per-run collector health telemetry.
   - Eliminated ML target circularity & leakage by replacing in-sample `RandomForestRegressor` with K-fold cross-validated `Ridge` log-residual calibration trained strictly on verified milestone anchors (backed by a curated 38-title multi-tier benchmark dataset, Dynamic Boxleiter `< 10` anchor fallback, and persisted OOF `MAE`/`MAPE`/`RMSLE` diagnostics across CLI and dashboards).
   - Added stratified broad Steam catalog sampling (`steampulse collect --sample-broad <N>` across *New & Trending* and deeper releases) plus explicit cohort scope controls (`--cohort`) and survivorship-bias disclosures in `simulate_new_game()`, CLI, Streamlit, and the static dashboard.
+  - Surfaced historical `ccu_snapshots` telemetry (DuckDB 7-day / 30-day velocity & daily momentum queries, Overview trajectory chart, and Inspector per-game curves) and `analyze_yearly_trends()` rising/declining subgenre cohort analytics across CLI, Streamlit, and the static GitHub Pages dashboard.
   - Unified launch price tiers (`<$15`, `$15–29`, `$30–49`, `$50+`, `F2P`), overview `min_games`, and VAT/refund calculations across analytics, Streamlit, and the static GitHub Pages dashboard.
-  - Configured `ruff` (0 lint findings), GitHub Actions CI (`main` + `development`), automated GitHub Pages deployment, and expanded `pytest` coverage across collectors, CLI, storage, analytics, and static export.
+  - Configured `ruff` (0 lint findings), GitHub Actions CI (`main` + `development`), automated GitHub Pages deployment, and expanded `pytest` coverage across collectors, CLI, storage, analytics, historical telemetry, and static export.
 - **Open Priorities (Next Sprints):**
-  - **Analytics Surface:** Expose `ccu_snapshots` historical series and `analyze_yearly_trends()` in CLI and Dashboard.
   - **UI Modularization & Typing:** Split monolithic `components.py` / `app.py` into focused modules + external stylesheet, add lockfile pinning and `mypy`, and add Streamlit `AppTest` smoke tests.
 
 ### Phased Engineering Plan
 
 - [x] **Phase 0 — Critical Bugs & Data Safety (P0):** Fix simulator key mismatch, replace `reset_catalog()` with atomic run-based upserts, remove hardcoded years, implement marginal Valve tiers, and persist `is_dlc`.
 - [x] **Phase 1 — Collector Resilience & Observability (P1):** Add structured logging & per-run health metrics, HTTP retries/backoff + SteamSpy async rate limiter, structured HTML parser, and proportional Cyrillic filtering.
-- [ ] **Phase 2 — ML Calibration & Analytics Depth (P1):** ~~Switch to cross-validated residual calibration on verified milestones~~ *(done)*, ~~address simulator survivorship bias~~ *(done in v0.4.0)*, ~~cache Streamlit DuckDB reads~~ *(done)*, and surface `ccu_snapshots` & `analyze_yearly_trends()`.
+- [x] **Phase 2 — ML Calibration & Analytics Depth (P1):** Switch to cross-validated residual calibration on verified milestones, address simulator survivorship bias, cache Streamlit DuckDB reads, and surface `ccu_snapshots` & `analyze_yearly_trends()`.
 - [ ] **Phase 3 — UI Modularization (P2):** Split `components.py` into external CSS + focused component modules (`cards`, `tables`, `charts`) and split `app.py` into per-page modules; ~~clean up `commit-and-push`~~ *(removed)*.
 - [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + lockfile, ~~configure `ruff` & add `.github/workflows/ci.yml`~~ *(done)*, add `mypy`, ~~add mocked HTTP collector & CLI `CliRunner` tests~~ *(done)*, and add Streamlit `AppTest` smoke tests.
 

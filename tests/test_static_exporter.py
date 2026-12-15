@@ -38,12 +38,27 @@ def test_export_static_site_demo_fallback(tmp_path: Path) -> None:
     assert payload["calibration_metrics"]["cv_mape_pct"] is not None
     assert payload["calibration_metrics"]["cv_rmsle"] is not None
     assert "cohort_summary" in payload
+    assert len(payload["ccu_snapshots"]) >= 20
+    assert len(payload["ccu_velocity"]) >= 10
+    assert payload["ccu_velocity"][0]["momentum_7d_pct"] is not None
+    assert payload["ccu_velocity"][0]["momentum_30d_pct"] is not None
+    assert len(payload["yearly_trends"]) >= 5
+    assert "yearly_momentum_subgenres" in payload
+    assert "yearly_momentum_all" in payload
 
     html_content = index_path.read_text(encoding="utf-8")
     assert "window.__STEAMPULSE_DATA__" in html_content
     assert "milestones-cv-metrics" in html_content
     assert "sim-cohort" in html_content
     assert "sim-cohort-banner" in html_content
+    for el_id in (
+        "overview-ccu-velocity",
+        "chart-ccu-history",
+        "inspector-ccu",
+        "radar-yearly-momentum",
+        "chart-yearly-trends",
+    ):
+        assert el_id in html_content
     for page_id in ("page-overview", "page-milestones", "page-catalog", "page-radar", "page-simulator"):
         assert page_id in html_content
 

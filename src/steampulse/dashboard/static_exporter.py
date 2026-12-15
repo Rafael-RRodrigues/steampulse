@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -592,6 +592,35 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
         scope="demo_snapshot",
         clear_previous_ranks=True,
     )
+    now_utc = datetime.now(UTC).replace(tzinfo=None)
+    # Seed multi-week demo CCU snapshots strictly earlier than the latest sync
+    # so 7d/30d velocity curves work out-of-the-box for static demo exports.
+    demo_curves: list[tuple[int, float, float, float, float]] = [
+        (30, 0.82, 0.90, 0.96, 1.04),
+        (14, 0.88, 0.94, 0.98, 1.02),
+        (7, 0.92, 0.96, 1.01, 0.97),
+        (3, 0.96, 0.99, 1.00, 0.99),
+    ]
+    hist_snapshots: list[tuple[int, datetime, int]] = []
+    for idx, dg in enumerate(demo_games):
+        base_ccu = int(dg["current_ccu"])
+        for days_ago, f0, f1, f2, f3 in demo_curves:
+            factors = (f0, f1, f2, f3)
+            scale = factors[(idx + days_ago) % len(factors)]
+            # Give selected titles distinct positive/negative momentum for visual clarity
+            if idx % 3 == 0:
+                scale = {30: 0.78, 14: 0.84, 7: 0.90, 3: 0.96}[days_ago]
+            elif idx % 3 == 1:
+                scale = {30: 1.14, 14: 1.09, 7: 1.05, 3: 1.02}[days_ago]
+            hist_snapshots.append(
+                (
+                    int(dg["app_id"]),
+                    now_utc - timedelta(days=days_ago, hours=1),
+                    max(round(base_ccu * scale), 10),
+                )
+            )
+    db.insert_ccu_snapshots(hist_snapshots)
+
     estimator = HybridSalesEstimator()
     estimates = estimator.estimate_catalog(
         db.fetch_games_df(),
@@ -623,6 +652,8 @@ def build_dashboard_payload(
 
     tags_df = db.fetch_tags_df()
     anns_df = db.fetch_announcements_df()
+    ccu_snapshots_df = db.fetch_ccu_snapshots_df(days=90)
+    ccu_velocity_df = db.fetch_ccu_velocity_df()
 
     analyzer = MarketTrendAnalyzer()
     overview_min_games = 3 if games_df.height >= 25 else 2
@@ -634,6 +665,10 @@ def build_dashboard_payload(
     )
     synergies_df = analyzer.analyze_tag_synergies(games_df, tags_df, min_pair_count=2)
     brackets_df = analyzer.analyze_price_brackets(games_df)
+    yearly_all_df = analyzer.analyze_yearly_trends(games_df, tags_df, subgenres_only=False)
+    yearly_sub_df = analyzer.analyze_yearly_trends(games_df, tags_df, subgenres_only=True)
+    yearly_mom_sub_df = analyzer.summarize_yearly_momentum(yearly_sub_df, min_years=2)
+    yearly_mom_all_df = analyzer.summarize_yearly_momentum(yearly_all_df, min_years=2)
 
     games_records = games_df.to_dicts()
     tags_records = tags_df.to_dicts()
@@ -657,6 +692,29 @@ def build_dashboard_payload(
                 "extracted_milestone_kind": row.get("extracted_milestone_kind"),
             }
         )
+
+    ccu_velocity_records = ccu_velocity_df.to_dicts() if not ccu_velocity_df.is_empty() else []
+    top_ccu_ids = {int(r["app_id"]) for r in ccu_velocity_records[:25]}
+    ccu_snapshot_records: list[dict[str, Any]] = []
+    if not ccu_snapshots_df.is_empty():
+        for row in ccu_snapshots_df.to_dicts():
+            aid = int(row["app_id"])
+            if top_ccu_ids and aid not in top_ccu_ids:
+                continue
+            cap_ts = row.get("captured_at")
+            cap_str = (
+                cap_ts.strftime("%Y-%m-%dT%H:%M:%S")
+                if isinstance(cap_ts, datetime)
+                else str(cap_ts or "")
+            )
+            ccu_snapshot_records.append(
+                {
+                    "app_id": aid,
+                    "name": str(row.get("name") or f"App #{aid}"),
+                    "captured_at": cap_str,
+                    "ccu": int(row.get("ccu") or 0),
+                }
+            )
 
     cal_metrics = db.fetch_latest_calibration_metrics()
     cohort_summary = analyzer.summarize_catalog_cohorts(games_df)
@@ -684,8 +742,17 @@ def build_dashboard_payload(
         "games": games_records,
         "tags": tags_records,
         "announcements": anns_records,
+        "ccu_snapshots": ccu_snapshot_records,
+        "ccu_velocity": ccu_velocity_records,
         "subgenre_trends": subgenre_trends_df.to_dicts() if not subgenre_trends_df.is_empty() else [],
         "all_trends": all_trends_df.to_dicts() if not all_trends_df.is_empty() else [],
+        "yearly_trends": yearly_all_df.to_dicts() if not yearly_all_df.is_empty() else [],
+        "yearly_momentum_subgenres": (
+            yearly_mom_sub_df.to_dicts() if not yearly_mom_sub_df.is_empty() else []
+        ),
+        "yearly_momentum_all": (
+            yearly_mom_all_df.to_dicts() if not yearly_mom_all_df.is_empty() else []
+        ),
         "synergies": synergies_df.to_dicts() if not synergies_df.is_empty() else [],
         "price_brackets": brackets_df.to_dicts() if not brackets_df.is_empty() else [],
     }
@@ -979,6 +1046,7 @@ def _render_static_html(payload_json: str) -> str:
     .pill-blue {{ background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }}
     .pill-purple {{ background: #F5F3FF; color: #6D28D9; border: 1px solid #DDD6FE; }}
     .pill-amber {{ background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; }}
+    .pill-rose {{ background: #FEE2E2; color: #B91C1C; border: 1px solid #FECACA; }}
     .pill-slate {{ background: #F1F5F9; color: #334155; border: 1px solid #E2E8F0; }}
     .pill-dark {{ background: #1E293B; color: #F8FAFC; }}
     .table-card {{
@@ -1158,6 +1226,10 @@ def _render_static_html(payload_json: str) -> str:
           <div class="card"><div id="chart-price-dist" class="chart-box"></div></div>
           <div class="card"><div id="chart-top-subgenres" class="chart-box"></div></div>
         </div>
+        <div class="grid-asymmetric" id="overview-ccu-section">
+          <div class="card" id="overview-ccu-velocity"></div>
+          <div class="card"><div id="chart-ccu-history" class="chart-box"></div></div>
+        </div>
         <div id="overview-leaders-table"></div>
       </section>
 
@@ -1205,6 +1277,7 @@ def _render_static_html(payload_json: str) -> str:
             <select id="inspector-select"></select>
           </div>
           <div id="inspector-hero"></div>
+          <div id="inspector-ccu" style="margin-bottom:14px;"></div>
           <div id="inspector-anns"></div>
         </div>
       </section>
@@ -1228,6 +1301,30 @@ def _render_static_html(payload_json: str) -> str:
           <div class="card"><div id="chart-radar-rev" class="chart-box" style="min-height:420px;"></div></div>
           <div class="card"><div id="chart-radar-syn" class="chart-box" style="min-height:420px;"></div></div>
         </div>
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-title"><span>📈 Yearly Subgenre Trajectory (Release-Year Cohorts)</span></div>
+          <div style="font-size:0.78rem; color:#64748B; margin-bottom:12px;">
+            Inspect rising vs. declining subgenres across Steam release years via historical cohort demand and launch supply.
+          </div>
+          <div class="grid-2" id="radar-yearly-momentum"></div>
+          <div class="controls-row" style="grid-template-columns: 2.2fr 1fr; margin-bottom:10px;">
+            <div class="control-group">
+              <span class="control-label">Subgenres to Compare Across Release Years</span>
+              <div class="tag-picker" id="radar-yearly-tag-picker" style="margin-bottom:0; max-height:110px;"></div>
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="radar-yearly-metric">Yearly Cohort Metric</label>
+              <select id="radar-yearly-metric">
+                <option value="median_net_revenue_usd">Median Net Revenue ($)</option>
+                <option value="median_owners">Median Owners (P50)</option>
+                <option value="releases_count">Releases Count (Supply)</option>
+                <option value="hit_rate_100k_pct">Hit Rate (&gt;100K %)</option>
+              </select>
+            </div>
+          </div>
+          <div id="chart-yearly-trends" class="chart-box" style="min-height:400px;"></div>
+        </div>
+        <div id="radar-yearly-table"></div>
       </section>
 
       <!-- PAGE 5: CONCEPT SIMULATOR -->
@@ -1581,6 +1678,72 @@ def _render_static_html(payload_json: str) -> str:
           xaxis: {{ tickprefix: "$", gridcolor: "#F1F5F9" }}
         }}, {{ responsive: true, displayModeBar: false }});
 
+        const ccuVel = DATA.ccu_velocity || [];
+        const ccuSnaps = DATA.ccu_snapshots || [];
+        const maxSnaps = ccuVel.reduce((m, r) => Math.max(m, Number(r.snapshots_count || 1)), 1);
+        const ccuSec = document.getElementById("overview-ccu-section");
+        if (!ccuVel.length) {{
+          ccuSec.style.display = "none";
+        }} else {{
+          ccuSec.style.display = "grid";
+          const multiSync = maxSnaps >= 2;
+          const badgeHtml = multiSync
+            ? `<span style="background:#D9F938; color:#141619; font-size:0.70rem; font-weight:800; padding:4px 10px; border-radius:8px;">${{maxSnaps}} Syncs • 7d / 30d</span>`
+            : `<span class="pill pill-slate">1 Sync Baseline</span>`;
+          const notice = multiSync
+            ? ""
+            : `<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:8px 11px; font-size:0.74rem; color:#475569; margin-bottom:10px;">Single CCU snapshot captured per title. Subsequent <code>steampulse collect</code> runs unlock 7-day &amp; 30-day velocity curves.</div>`;
+          const velRows = ccuVel.slice(0, 7).map(r => {{
+            const m7 = r.momentum_7d_pct;
+            const m30 = r.momentum_30d_pct;
+            const mPrev = r.momentum_prev_pct;
+            const pctVal = m7 != null ? m7 : (m30 != null ? m30 : mPrev);
+            const winLbl = m7 != null ? "7d" : (m30 != null ? "30d" : "prev");
+            const pill = pctVal != null
+              ? `<span class="pill ${{Number(pctVal) >= 0 ? "pill-emerald" : "pill-rose"}}">${{winLbl}} ${{Number(pctVal) >= 0 ? "+" : ""}}${{Number(pctVal).toFixed(1)}}%</span>`
+              : `<span class="pill pill-slate">${{r.snapshots_count || 1}} snap</span>`;
+            const sub = (m7 != null && m30 != null)
+              ? `30d: ${{Number(m30) >= 0 ? "+" : ""}}${{Number(m30).toFixed(1)}}% • ${{Number(r.ccu_velocity_per_day || 0) >= 0 ? "+" : ""}}${{fmtInt(r.ccu_velocity_per_day || 0)}}/d`
+              : `Peak Snapshot: ${{fmtInt(r.peak_snapshot_ccu || r.latest_ccu)}} CCU`;
+            return `<div class="feed-row"><div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">${{thumbHtml(r.app_id, r.name)}}<div style="min-width:0;"><div style="font-weight:700; font-size:0.82rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${{esc(r.name)}}</div><div style="font-size:0.70rem; color:#64748B;">${{esc(sub)}}</div></div></div><div style="display:flex; align-items:center; gap:8px; flex-shrink:0;"><span class="num-bold">${{fmtInt(r.latest_ccu)}}</span>${{pill}}</div></div>`;
+          }}).join("");
+          document.getElementById("overview-ccu-velocity").innerHTML = `<div class="card-title"><span>⚡ Live CCU Velocity</span>${{badgeHtml}}</div>${{notice}}<div class="feed-scroll">${{velRows}}</div>`;
+
+          if (multiSync && ccuSnaps.length) {{
+            const topIds = ccuVel.slice(0, 6).map(r => Number(r.app_id));
+            const traces = topIds.map(aid => {{
+              const pts = ccuSnaps.filter(s => Number(s.app_id) === aid);
+              if (!pts.length) return null;
+              return {{
+                type: "scatter",
+                mode: "lines+markers",
+                name: String(pts[0].name).slice(0, 24),
+                x: pts.map(p => p.captured_at),
+                y: pts.map(p => Number(p.ccu)),
+                line: {{ width: 2.3 }},
+                marker: {{ size: 6 }}
+              }};
+            }}).filter(Boolean);
+            Plotly.newPlot("chart-ccu-history", traces, {{
+              ...basePlotlyLayout("Live CCU Historical Trajectory (ccu_snapshots)", 370, true),
+              xaxis: {{ title: "Snapshot UTC", gridcolor: "#F1F5F9" }},
+              yaxis: {{ title: "Concurrent Players", gridcolor: "#F1F5F9" }}
+            }}, {{ responsive: true, displayModeBar: false }});
+          }} else {{
+            const baseBars = [...ccuVel].sort((a,b) => Number(b.latest_ccu || 0) - Number(a.latest_ccu || 0)).slice(0, 8).reverse();
+            Plotly.newPlot("chart-ccu-history", [{{
+              type: "bar",
+              orientation: "h",
+              x: baseBars.map(r => Number(r.latest_ccu || 0)),
+              y: baseBars.map(r => String(r.name).slice(0, 24)),
+              marker: {{ color: "#2563EB" }}
+            }}], {{
+              ...basePlotlyLayout("Latest CCU Snapshot Baseline (Run Syncs for 7d/30d Velocity)", 370, false),
+              xaxis: {{ title: "Concurrent Players", gridcolor: "#F1F5F9" }}
+            }}, {{ responsive: true, displayModeBar: false }});
+          }}
+        }}
+
         const leaders = [...GAMES].sort((a,b) => Number(b.net_revenue_usd || 0) - Number(a.net_revenue_usd || 0)).slice(0, 15);
         document.getElementById("overview-leaders-table").innerHTML = renderGamesTableHtml(leaders, "Top 15 Revenue Leaders — Executive Snapshot");
       }}
@@ -1700,6 +1863,36 @@ def _render_static_html(payload_json: str) -> str:
           </div>
         </div>`;
 
+        const gameSnaps = (DATA.ccu_snapshots || []).filter(s => Number(s.app_id) === Number(g.app_id));
+        const gameVel = (DATA.ccu_velocity || []).find(v => Number(v.app_id) === Number(g.app_id));
+        const ccuHost = document.getElementById("inspector-ccu");
+        if (gameSnaps.length >= 2) {{
+          const velParts = [];
+          if (gameVel && gameVel.momentum_7d_pct != null) velParts.push(`7d: ${{Number(gameVel.momentum_7d_pct) >= 0 ? "+" : ""}}${{Number(gameVel.momentum_7d_pct).toFixed(1)}}%`);
+          if (gameVel && gameVel.momentum_30d_pct != null) velParts.push(`30d: ${{Number(gameVel.momentum_30d_pct) >= 0 ? "+" : ""}}${{Number(gameVel.momentum_30d_pct).toFixed(1)}}%`);
+          if (gameVel && gameVel.ccu_velocity_per_day != null) velParts.push(`Velocity: ${{Number(gameVel.ccu_velocity_per_day) >= 0 ? "+" : ""}}${{fmtInt(gameVel.ccu_velocity_per_day)}} CCU/day`);
+          const velSuffix = velParts.length ? ` (${{velParts.join(" • ")}})` : "";
+          ccuHost.innerHTML = `<div class="card" style="padding:12px 14px;"><div id="inspector-ccu-plot" style="width:100%; min-height:260px;"></div></div>`;
+          Plotly.newPlot("inspector-ccu-plot", [{{
+            type: "scatter",
+            mode: "lines+markers",
+            fill: "tozeroy",
+            fillcolor: "rgba(37,99,235,0.12)",
+            line: {{ color: "#2563EB", width: 2.4 }},
+            marker: {{ size: 6, color: "#2563EB" }},
+            x: gameSnaps.map(s => s.captured_at),
+            y: gameSnaps.map(s => Number(s.ccu))
+          }}], {{
+            ...basePlotlyLayout(`Live CCU Snapshot History — ${{g.name}}${{velSuffix}}`, 260, false),
+            xaxis: {{ title: "Snapshot UTC", gridcolor: "#F1F5F9" }},
+            yaxis: {{ title: "Concurrent Players", gridcolor: "#F1F5F9" }}
+          }}, {{ responsive: true, displayModeBar: false }});
+        }} else if (gameSnaps.length === 1) {{
+          ccuHost.innerHTML = `<div style="font-size:0.78rem; color:#64748B;">Latest CCU Snapshot: <strong>${{fmtInt(gameSnaps[0].ccu)}}</strong> concurrent players (captured ${{esc(String(gameSnaps[0].captured_at).slice(0, 16))}} UTC).</div>`;
+        }} else {{
+          ccuHost.innerHTML = "";
+        }}
+
         const gAnns = ANNS.filter(a => Number(a.app_id) === Number(g.app_id));
         document.getElementById("inspector-anns").innerHTML = gAnns.length
           ? `<div class="table-scroll"><table class="saas-table"><thead><tr><th>Published</th><th>Category</th><th>Official Announcement Headline</th><th style="text-align:right;">Milestone</th></tr></thead><tbody>${{gAnns.map(a => `<tr><td>${{esc(a.published_at)}}</td><td><span class="pill pill-slate">${{esc(a.announcement_type)}}</span></td><td>${{esc(a.title)}}</td><td style="text-align:right;" class="num-bold">${{a.extracted_sales_milestone ? fmtInt(a.extracted_sales_milestone) : "—"}}</td></tr>`).join("")}}</tbody></table></div>`
@@ -1731,6 +1924,82 @@ def _render_static_html(payload_json: str) -> str:
       }}
 
       // Render Page 4: Subgenre & Synergy Radar
+      const broadTagSet = new Set(DATA.broad_descriptor_tags || []);
+      let selectedYearlyTags = null;
+
+      function renderYearlySection(subOnly) {{
+        const allYearly = DATA.yearly_trends || [];
+        const yearlyRows = subOnly ? allYearly.filter(r => !broadTagSet.has(String(r.tag))) : allYearly;
+        const momRows = subOnly ? (DATA.yearly_momentum_subgenres || []) : (DATA.yearly_momentum_all || []);
+        const availableYrTags = [...new Set(yearlyRows.map(r => String(r.tag)))].sort();
+
+        if (selectedYearlyTags === null) {{
+          const seedTags = (momRows.length ? momRows.map(m => String(m.tag)) : availableYrTags).slice(0, 5);
+          selectedYearlyTags = new Set(seedTags);
+        }}
+
+        const pickerEl = document.getElementById("radar-yearly-tag-picker");
+        pickerEl.innerHTML = availableYrTags.map(tag =>
+          `<button type="button" class="tag-chip ${{selectedYearlyTags.has(tag) ? "selected" : ""}}" data-yr-tag="${{esc(tag)}}">${{esc(tag)}}</button>`
+        ).join("");
+
+        const rising = momRows.filter(r => r.trend_direction === "Rising").slice(0, 3);
+        const declining = [...momRows].filter(r => r.trend_direction === "Declining")
+          .sort((a,b) => Number(a.momentum_score || 0) - Number(b.momentum_score || 0)).slice(0, 3);
+        const buildCol = (title, items, isRise) => {{
+          const pCls = isRise ? "pill-emerald" : "pill-rose";
+          const border = isRise ? "#10B981" : "#EF4444";
+          const body = items.length
+            ? items.map(r => {{
+                const revD = Number(r.revenue_change_pct || 0);
+                const supD = Number(r.supply_change_pct || 0);
+                return `<div class="feed-row"><div><div style="font-weight:700; font-size:0.82rem;">${{esc(r.tag)}}</div><div style="font-size:0.70rem; color:#64748B;">${{r.first_year}}–${{r.latest_year}} • Recent Med. Net ${{fmtCompact(r.recent_median_net_rev_usd, "$")}} • Supply ${{supD >= 0 ? "+" : ""}}${{supD.toFixed(0)}}%</div></div><span class="pill ${{pCls}}">${{revD >= 0 ? "↑ +" : "↓ "}}${{revD.toFixed(1)}}% Rev</span></div>`;
+              }}).join("")
+            : `<div style="font-size:0.78rem; color:#64748B;">No subgenres currently meet this threshold.</div>`;
+          return `<div class="card" style="border-top:3px solid ${{border}}; padding:14px 16px;"><div class="card-title" style="margin-bottom:8px;"><span>${{esc(title)}}</span><span class="pill ${{pCls}}">${{items.length}} Highlighted</span></div>${{body}}</div>`;
+        }};
+        document.getElementById("radar-yearly-momentum").innerHTML =
+          buildCol("📈 Rising Subgenres (Release-Year Momentum)", rising, true)
+          + buildCol("📉 Cooling / Declining Subgenres", declining, false);
+
+        const metricSel = document.getElementById("radar-yearly-metric");
+        const metricCol = metricSel.value || "median_net_revenue_usd";
+        const metricLbl = metricSel.options[metricSel.selectedIndex]?.text || "Median Net Revenue ($)";
+        const activeTags = [...selectedYearlyTags].filter(t => availableYrTags.includes(t));
+        const yrTraces = activeTags.map(tag => {{
+          const pts = yearlyRows.filter(r => String(r.tag) === tag).sort((a,b) => Number(a.release_year) - Number(b.release_year));
+          return {{
+            type: "scatter",
+            mode: "lines+markers",
+            name: tag,
+            x: pts.map(p => Number(p.release_year)),
+            y: pts.map(p => Number(p[metricCol] || 0)),
+            line: {{ width: 2.4 }},
+            marker: {{ size: 7 }}
+          }};
+        }});
+        Plotly.newPlot("chart-yearly-trends", yrTraces, {{
+          ...basePlotlyLayout(`Subgenre Performance by Release Year — ${{metricLbl}}`, 400, true),
+          xaxis: {{ title: "Release Year", dtick: 1, gridcolor: "#F1F5F9" }},
+          yaxis: {{
+            title: metricLbl,
+            tickprefix: metricCol === "median_net_revenue_usd" ? "$" : "",
+            ticksuffix: metricCol === "hit_rate_100k_pct" ? "%" : "",
+            gridcolor: "#F1F5F9"
+          }}
+        }}, {{ responsive: true, displayModeBar: false }});
+
+        document.getElementById("radar-yearly-table").innerHTML = momRows.length
+          ? `<div class="table-card"><div class="table-toolbar"><div class="table-title"><span>Yearly Subgenre Cohort Trajectories</span><span class="table-count">${{momRows.length}} Multi-Year Tags</span></div></div><div class="table-scroll"><table class="saas-table"><thead><tr><th>Subgenre / Tag</th><th>Trajectory</th><th>Span</th><th style="text-align:right;">Releases</th><th style="text-align:right;">Earlier Med. Net</th><th style="text-align:right;">Recent Med. Net</th><th style="text-align:right;">Rev Δ %</th><th style="text-align:right;">Supply Δ %</th></tr></thead><tbody>${{momRows.map(r => {{
+            const dir = r.trend_direction;
+            const pCls = dir === "Rising" ? "pill-emerald" : dir === "Declining" ? "pill-rose" : "pill-amber";
+            const revD = Number(r.revenue_change_pct || 0);
+            const supD = Number(r.supply_change_pct || 0);
+            return `<tr><td><strong>${{esc(r.tag)}}</strong></td><td><span class="pill ${{pCls}}">${{esc(dir)}}</span></td><td>${{r.first_year}}–${{r.latest_year}}</td><td style="text-align:right;">${{r.total_releases}}</td><td style="text-align:right;">${{fmtCompact(r.earlier_median_net_rev_usd, "$")}}</td><td style="text-align:right;" class="num-rev">${{fmtCompact(r.recent_median_net_rev_usd, "$")}}</td><td style="text-align:right; font-weight:800; color:${{revD >= 0 ? "#059669" : "#B91C1C"}};">${{revD >= 0 ? "+" : ""}}${{revD.toFixed(1)}}%</td><td style="text-align:right; font-weight:700;">${{supD >= 0 ? "+" : ""}}${{supD.toFixed(1)}}%</td></tr>`;
+          }}).join("")}}</tbody></table></div></div>`
+          : "";
+      }}
+
       function renderRadar() {{
         const subOnly = document.getElementById("radar-subgenres-only").checked;
         const minGames = Number(document.getElementById("radar-min-games").value);
@@ -1788,6 +2057,8 @@ def _render_static_html(payload_json: str) -> str:
           ...basePlotlyLayout("Top 12 Mechanic Combinations by Synergy Lift", 410, false),
           xaxis: {{ ticksuffix: "x", gridcolor: "#F1F5F9" }}
         }}, {{ responsive: true, displayModeBar: false }});
+
+        renderYearlySection(subOnly);
       }}
 
       // Render Page 5: Concept Simulator (runs live in browser)
@@ -1977,7 +2248,11 @@ def _render_static_html(payload_json: str) -> str:
         if (!renderedPages.has(pageId)) {{
           renderedPages.add(pageId);
           if (pageId === "milestones") renderMilestones();
-          if (pageId === "catalog") renderCatalog();
+          if (pageId === "catalog") {{
+            renderCatalog();
+            const sel = document.getElementById("inspector-select");
+            if (sel && sel.value) renderInspector(sel.value);
+          }}
           if (pageId === "radar") renderRadar();
           if (pageId === "simulator") {{ renderSimTagPicker(); renderSimulator(); }}
         }} else {{
@@ -2005,8 +2280,8 @@ def _render_static_html(payload_json: str) -> str:
         if (!tr) return;
         const aid = tr.dataset.appid;
         selEl.value = aid;
-        renderInspector(aid);
         switchPage("catalog");
+        renderInspector(aid);
         document.getElementById("inspector-hero").scrollIntoView({{ behavior: "smooth", block: "nearest" }});
       }});
 
@@ -2016,6 +2291,18 @@ def _render_static_html(payload_json: str) -> str:
       ["radar-subgenres-only", "radar-min-games"].forEach(id =>
         document.getElementById(id).addEventListener("input", renderRadar)
       );
+      document.getElementById("radar-yearly-metric").addEventListener("change", () => {{
+        renderYearlySection(document.getElementById("radar-subgenres-only").checked);
+      }});
+      document.getElementById("radar-yearly-tag-picker").addEventListener("click", e => {{
+        const chip = e.target.closest("[data-yr-tag]");
+        if (!chip) return;
+        const tag = chip.dataset.yrTag;
+        if (selectedYearlyTags === null) selectedYearlyTags = new Set();
+        if (selectedYearlyTags.has(tag)) selectedYearlyTags.delete(tag);
+        else selectedYearlyTags.add(tag);
+        renderYearlySection(document.getElementById("radar-subgenres-only").checked);
+      }});
       document.getElementById("sim-tag-picker").addEventListener("click", e => {{
         const chip = e.target.closest(".tag-chip");
         if (!chip) return;

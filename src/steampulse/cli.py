@@ -100,6 +100,9 @@ def collect_cmd(
 @app.command("analyze")
 def analyze_cmd(
     top_n: int = typer.Option(20, "--top", "-t", help="Number of rows to display per table."),
+    tags: str | None = typer.Option(
+        None, "--tags", help="Optional comma-separated tags for yearly cohort trend filtering."
+    ),
     db_path: Path = typer.Option(
         DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
     ),
@@ -276,6 +279,120 @@ def analyze_cmd(
                 str(r["title"])[:64],
             )
         console.print(ms_table)
+        console.print()
+
+    # 5. Live CCU Historical Momentum (ccu_snapshots)
+    ccu_vel_df = db.fetch_ccu_velocity_df()
+    if not ccu_vel_df.is_empty():
+        has_multi_sync = bool((ccu_vel_df["snapshots_count"] >= 2).any())
+        ccu_table = Table(
+            title="Live CCU Historical Momentum (ccu_snapshots)",
+            header_style="bold blue",
+        )
+        ccu_table.add_column("Game", style="bold white")
+        ccu_table.add_column("Snapshots", justify="right")
+        ccu_table.add_column("Latest CCU", justify="right", style="cyan")
+        ccu_table.add_column("Peak Snapshot", justify="right", style="dim")
+        ccu_table.add_column("7d Momentum", justify="right")
+        ccu_table.add_column("30d Momentum", justify="right")
+        ccu_table.add_column("Velocity / Day", justify="right")
+
+        def _fmt_pct(val: object) -> str:
+            if val is None:
+                return "[dim]—[/dim]"
+            fval = float(val)  # type: ignore[arg-type]
+            color = "green" if fval >= 0 else "red"
+            return f"[{color}]{fval:+.1f}%[/{color}]"
+
+        for r in ccu_vel_df.head(min(top_n, 15)).to_dicts():
+            vel = r.get("ccu_velocity_per_day")
+            vel_str = (
+                f"[{'green' if float(vel) >= 0 else 'red'}]{float(vel):+,.1f}/d[/]"
+                if vel is not None
+                else "[dim]—[/dim]"
+            )
+            ccu_table.add_row(
+                str(r["name"])[:34],
+                str(int(r["snapshots_count"])),
+                f"{int(r['latest_ccu']):,}",
+                f"{int(r['peak_snapshot_ccu']):,}",
+                _fmt_pct(r.get("momentum_7d_pct")),
+                _fmt_pct(r.get("momentum_30d_pct")),
+                vel_str,
+            )
+        console.print(ccu_table)
+        if not has_multi_sync:
+            console.print(
+                "[dim]Tip: Single snapshot captured per title — run subsequent `steampulse collect` syncs to unlock 7d/30d CCU velocity.[/dim]"
+            )
+        console.print()
+
+    # 6. Yearly Subgenre Trajectory (analyze_yearly_trends)
+    selected_tag_list = (
+        [t.strip() for t in tags.split(",") if t.strip()] if tags else None
+    )
+    yearly_df = analyzer.analyze_yearly_trends(
+        enriched_df,
+        tags_df,
+        selected_tags=selected_tag_list,
+        subgenres_only=(selected_tag_list is None),
+    )
+    yearly_mom_df = analyzer.summarize_yearly_momentum(yearly_df, min_years=2)
+    if not yearly_mom_df.is_empty():
+        yr_table = Table(
+            title="Subgenre Yearly Trajectory (Rising vs. Declining Release Cohorts)",
+            header_style="bold green",
+        )
+        yr_table.add_column("Subgenre / Tag", style="bold white")
+        yr_table.add_column("Trajectory", justify="center")
+        yr_table.add_column("Year Span", justify="center", style="dim")
+        yr_table.add_column("Releases", justify="right")
+        yr_table.add_column("Earlier Med. Net", justify="right", style="dim")
+        yr_table.add_column("Recent Med. Net", justify="right", style="green")
+        yr_table.add_column("Rev Δ %", justify="right")
+        yr_table.add_column("Supply Δ %", justify="right")
+
+        for r in yearly_mom_df.head(min(top_n, 15)).to_dicts():
+            direction = str(r["trend_direction"])
+            dir_style = (
+                "bold green"
+                if direction == "Rising"
+                else ("bold red" if direction == "Declining" else "yellow")
+            )
+            rev_delta = float(r["revenue_change_pct"])
+            sup_delta = float(r["supply_change_pct"])
+            yr_table.add_row(
+                str(r["tag"]),
+                f"[{dir_style}]{direction}[/{dir_style}]",
+                f"{int(r['first_year'])}–{int(r['latest_year'])}",
+                str(int(r["total_releases"])),
+                f"${float(r['earlier_median_net_rev_usd']):,.0f}",
+                f"${float(r['recent_median_net_rev_usd']):,.0f}",
+                f"[{'green' if rev_delta >= 0 else 'red'}]{rev_delta:+.1f}%[/]",
+                f"[{'cyan' if sup_delta >= 0 else 'yellow'}]{sup_delta:+.1f}%[/]",
+            )
+        console.print(yr_table)
+    elif not yearly_df.is_empty():
+        yr_raw_table = Table(
+            title="Yearly Tag Cohort Breakdown",
+            header_style="bold green",
+        )
+        yr_raw_table.add_column("Tag", style="bold white")
+        yr_raw_table.add_column("Year", justify="center")
+        yr_raw_table.add_column("Releases", justify="right")
+        yr_raw_table.add_column("Median Owners", justify="right", style="yellow")
+        yr_raw_table.add_column("Median Net Rev", justify="right", style="green")
+        yr_raw_table.add_column("Avg CCU", justify="right")
+        for r in yearly_df.head(min(top_n, 15)).to_dicts():
+            yr_raw_table.add_row(
+                str(r["tag"]),
+                str(int(r["release_year"])),
+                str(int(r["releases_count"])),
+                f"{int(r['median_owners']):,}",
+                f"${float(r['median_net_revenue_usd']):,.0f}",
+                f"{int(r['avg_ccu']):,}",
+            )
+        console.print(yr_raw_table)
 
 
 @app.command("simulate")

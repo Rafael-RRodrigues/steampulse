@@ -43,6 +43,14 @@ def test_cli_analyze_simulate_and_export_site_on_populated_db(tmp_path: Path) ->
     assert "OOF CV RMSLE" in res_analyze.stdout
     assert "Steam Top Sellers" in res_analyze.stdout
     assert "ELDEN RING" in res_analyze.stdout
+    assert "Live CCU Historical Momentum" in res_analyze.stdout
+    assert "Subgenre Yearly Trajectory" in res_analyze.stdout
+
+    res_analyze_tags = runner.invoke(
+        app, ["analyze", "--top", "5", "--tags", "Roguelike", "--db", str(db_path)]
+    )
+    assert res_analyze_tags.exit_code == 0
+    assert "Roguelike" in res_analyze_tags.stdout
 
     res_collect_help = runner.invoke(app, ["collect", "--help"])
     assert res_collect_help.exit_code == 0
