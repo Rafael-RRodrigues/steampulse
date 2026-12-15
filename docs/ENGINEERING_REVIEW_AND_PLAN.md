@@ -48,7 +48,7 @@
   - [ ] Add a lockfile (`uv.lock`), pin compatible version ranges in `pyproject.toml`, and configure `[tool.mypy]`.
   - [x] Configure `[tool.ruff]`, resolve all 48 existing `ruff` findings, and enforce zero lint errors in CI.
   - [x] Expand `pytest` suite with mocked HTTP collector tests (`tests/test_collectors.py`), CLI `CliRunner` tests (`tests/test_cli.py`), and static exporter tests (`tests/test_static_exporter.py`).
-  - [ ] Add Streamlit `AppTest` smoke tests for dashboard pages.
+  - [x] Add Streamlit `AppTest` smoke tests for dashboard pages (`tests/test_dashboard_pages.py` & `tests/test_dashboard_apptest.py`).
   - [x] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `ruff` and `pytest` with coverage reporting on every push (`main`, `development`) and PR.
 
 ---

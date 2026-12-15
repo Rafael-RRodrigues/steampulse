@@ -247,9 +247,10 @@ def render(ctx: DashboardContext) -> None:
             delta_color="off",
             border=True,
         )
+        eff_mult = float(g_row.get("effective_multiplier") or 0.0)
         tm4.metric(
-            "Estimation Confidence",
-            f"{float(g_row.get('confidence_score') or 0.0) * 100:.0f}%",
+            "Owners / Review Mult.",
+            f"{eff_mult:.1f}x" if eff_mult > 0 else "—",
             delta=str(g_row.get("estimation_method") or "hybrid"),
             delta_color="off",
             border=True,

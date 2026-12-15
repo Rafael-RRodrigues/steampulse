@@ -80,6 +80,7 @@ It collects live data from Steam's **Top Sellers** and official APIs (`Storefron
     ├── test_historical_telemetry.py   # CCU velocity queries & yearly subgenre momentum tests
     ├── test_dashboard_components.py   # External CSS, Jinja2 autoescaping, cards, tables & charts tests
     ├── test_dashboard_pages.py        # Modular dashboard pages, dynamic spotlight & AppTest navigation tests
+    ├── test_dashboard_apptest.py      # End-to-end Streamlit AppTest smoke & interactive tests across all 5 views
     ├── test_static_exporter.py        # Static GitHub Pages bundle & JS parity tests
     ├── test_collectors.py             # Mocked HTTP retry, HTML parser, rate-limiter & pipeline tests
     └── test_cli.py                    # Typer CLI smoke & functional tests
@@ -135,9 +136,9 @@ GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github
 
 > Full technical audit, architecture diagram, and sprint plan: [**`docs/ENGINEERING_REVIEW_AND_PLAN.md`**](docs/ENGINEERING_REVIEW_AND_PLAN.md)
 
-### Current Engineering Status (`v0.8.0`)
+### Current Engineering Status (`v0.9.0`)
 
-- **Completed in `v0.1.0` – `v0.8.0`:**
+- **Completed in `v0.1.0` – `v0.9.0`:**
   - Fixed Concept Simulator comparable-games key mismatch, replaced destructive `reset_catalog()` with atomic `sync_catalog_snapshot()` + `collection_runs`, removed hardcoded calendar years, implemented continuous marginal Valve revenue tiers, and persisted `is_dlc` in DuckDB.
   - Added resilient HTTP retry/backoff (`429 Retry-After`, `5xx`, timeouts), smooth `AsyncRateLimiter` (~1 req/sec) for SteamSpy, structured stdlib `HTMLParser` for Top Sellers markup, proportional Cyrillic filtering, and per-run collector health telemetry.
   - Eliminated ML target circularity & leakage by replacing in-sample `RandomForestRegressor` with K-fold cross-validated `Ridge` log-residual calibration trained strictly on verified milestone anchors (backed by a curated 38-title multi-tier benchmark dataset, Dynamic Boxleiter `< 10` anchor fallback, and persisted OOF `MAE`/`MAPE`/`RMSLE` diagnostics across CLI and dashboards).
@@ -147,9 +148,9 @@ GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github
   - Decomposed monolithic `dashboard/app.py` into a thin shell (`app.py` + `state.py`) and per-view modules (`dashboard/views/{overview,milestones,catalog,radar,simulator}.py`) with dynamic verified-milestone spotlight selection replacing hardcoded AppIDs.
   - Replaced fragile Streamlit internal DOM CSS hacks (sidebar `st.radio` overrides, `.block-container`/`[data-testid=...]` selectors, custom sidebar input/button overrides) with native `st.navigation`, `st.logo`, `[theme.sidebar]` + `client.toolbarMode = "minimal"`, `st.container(border=True)`, `st.metric(..., border=True)` KPI strips, and full `st.dataframe` `column_config` formatting while preserving the Executive SaaS Bento palette (`#F4F7FB`, `#141619`, `#D9F938`).
   - Unified launch price tiers (`<$15`, `$15–29`, `$30–49`, `$50+`, `F2P`), overview `min_games`, and VAT/refund calculations across analytics, Streamlit, and the static GitHub Pages dashboard.
-  - Configured `ruff` (0 lint findings), GitHub Actions CI (`main` + `development`), automated GitHub Pages deployment, and expanded `pytest` coverage across collectors, CLI, storage, analytics, historical telemetry, dashboard components/views, and static export.
+  - Configured `ruff` (0 lint findings), GitHub Actions CI (`main` + `development`), automated GitHub Pages deployment, and expanded `pytest` coverage across collectors, CLI, storage, analytics, historical telemetry, dashboard components/views, Streamlit `AppTest` smoke & interactive suites (`tests/test_dashboard_apptest.py`), and static export (fixing the Catalog Inspector multiplier readout to display persisted `effective_multiplier`).
 - **Open Priorities (Next Sprints):**
-  - **Packaging, Type Checking & Smoke Coverage:** Pin compatible dependency ranges + add `uv.lock`, configure `[tool.mypy]`, and expand Streamlit `AppTest` smoke coverage.
+  - **Packaging & Static Type Checking:** Pin compatible dependency version ranges + add `uv.lock` and configure `[tool.mypy]`.
 
 ### Phased Engineering Plan
 
@@ -157,5 +158,5 @@ GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github
 - [x] **Phase 1 — Collector Resilience & Observability (P1):** Add structured logging & per-run health metrics, HTTP retries/backoff + SteamSpy async rate limiter, structured HTML parser, and proportional Cyrillic filtering.
 - [x] **Phase 2 — ML Calibration & Analytics Depth (P1):** Switch to cross-validated residual calibration on verified milestones, address simulator survivorship bias, cache Streamlit DuckDB reads, and surface `ccu_snapshots` & `analyze_yearly_trends()`.
 - [x] **Phase 3 — UI Modularization (P2):** ~~Split `components.py` into external CSS + focused component modules (`cards`, `tables`, `charts`)~~ *(done in v0.6.0)*, ~~split `app.py` into per-view modules~~ *(done in v0.7.0)*, ~~replace fragile internal DOM CSS hacks with native `st.navigation`, `[theme.sidebar]`, `st.metric`, and `st.dataframe` `column_config`~~ *(done in v0.8.0)*, and ~~clean up `commit-and-push`~~ *(removed)*.
-- [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + lockfile, ~~configure `ruff` & add `.github/workflows/ci.yml`~~ *(done)*, add `mypy`, ~~add mocked HTTP collector & CLI `CliRunner` tests~~ *(done)*, and add Streamlit `AppTest` smoke tests.
+- [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + lockfile, ~~configure `ruff` & add `.github/workflows/ci.yml`~~ *(done)*, add `mypy`, ~~add mocked HTTP collector & CLI `CliRunner` tests~~ *(done)*, and ~~add Streamlit `AppTest` smoke tests~~ *(done in v0.9.0)*.
 
