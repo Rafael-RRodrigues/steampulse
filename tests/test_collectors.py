@@ -419,3 +419,91 @@ async def test_collection_pipeline_end_to_end_with_mocked_transport(tmp_path: Pa
     assert set(by_id.keys()) == {1245620, 730, 2778580}
     assert by_id[1245620]["confirmed_milestone_owners"] == 25_000_000
     assert by_id[2778580]["is_dlc"] is True
+
+
+SAMPLE_BROAD_HTML = """
+<a href="https://store.steampowered.com/app/300001/Indie_One/?snr=1"
+   class="search_result_row ds_collapse_flag"
+   data-ds-appid="300001"
+   data-ds-tagids="[29482]">
+  <span class="title">Indie Long Tail One</span>
+  <div class="col search_released responsive_secondrow">Nov 12, 2025</div>
+  <span class="search_review_summary positive"
+        data-tooltip-html="Positive&lt;br&gt;82% of the 320 user reviews for this game are positive."></span>
+  <div class="discount_block search_discount_block" data-price-final="999" data-discount="0"></div>
+</a>
+"""
+
+SAMPLE_DEEP_HTML = """
+<a href="https://store.steampowered.com/app/300002/Indie_Two/?snr=1"
+   class="search_result_row ds_collapse_flag"
+   data-ds-appid="300002"
+   data-ds-tagids="[122]">
+  <span class="title">Indie Long Tail Two</span>
+  <div class="col search_released responsive_secondrow">Oct 02, 2025</div>
+  <span class="search_review_summary mixed"
+        data-tooltip-html="Mixed&lt;br&gt;64% of the 150 user reviews for this game are positive."></span>
+  <div class="discount_block search_discount_block" data-price-final="1499" data-discount="0"></div>
+</a>
+"""
+
+
+@pytest.mark.asyncio
+async def test_fetch_broad_sample_and_pipeline_sample_broad(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "populartags" in url:
+            return httpx.Response(
+                200,
+                json=[
+                    {"tagid": 29482, "name": "Souls-like"},
+                    {"tagid": 122, "name": "RPG"},
+                    {"tagid": 113, "name": "Free to Play"},
+                ],
+            )
+        if "search/results" in url:
+            filt = request.url.params.get("filter", "")
+            start = request.url.params.get("start", "0")
+            if filt == "topsellers" and start == "0":
+                return httpx.Response(200, json={"results_html": SAMPLE_TOP_SELLERS_HTML})
+            if filt == "popularnew" and start == "0":
+                return httpx.Response(200, json={"results_html": SAMPLE_BROAD_HTML})
+            if filt == "" and start == "100":
+                return httpx.Response(200, json={"results_html": SAMPLE_DEEP_HTML})
+            return httpx.Response(200, json={"results_html": ""})
+        if "appreviewhistogram" in url:
+            return httpx.Response(200, json={"results": {"rollups": []}})
+        if "GetNumberOfCurrentPlayers" in url:
+            return httpx.Response(200, json={"response": {"player_count": 25}})
+        if "GetNewsForApp" in url:
+            return httpx.Response(200, json={"appnews": {"newsitems": []}})
+        if "steamspy.com" in url:
+            return httpx.Response(200, json={})
+        return httpx.Response(404)
+
+    db = SteamPulseDB(db_path=tmp_path / "broad_pipeline.duckdb")
+    pipeline = CollectionPipeline(
+        db=db,
+        steam_client=SteamAPIClient(max_retries=1, base_backoff=0.0),
+        steamspy_client=SteamSpyClient(
+            rate_limiter=AsyncRateLimiter(min_interval=0.0),
+            max_retries=1,
+            base_backoff=0.0,
+        ),
+        http_transport=httpx.MockTransport(handler),
+    )
+
+    summary = await pipeline.collect_top_sellers(
+        limit=2,
+        include_benchmarks=False,
+        sample_broad=2,
+    )
+    assert summary["games_collected"] == 4
+    assert summary["broad_samples_collected"] == 2
+
+    enriched = db.fetch_enriched_games_df()
+    by_id = {int(r["app_id"]): r for r in enriched.to_dicts()}
+    assert by_id[300001]["data_source"] == "broad_sample"
+    assert by_id[300001]["top_seller_rank"] is None
+    assert by_id[300002]["data_source"] == "broad_sample"
+    assert db.fetch_collection_runs_df()["scope"][0] == "top_sellers:2+broad:2"

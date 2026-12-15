@@ -32,6 +32,13 @@ def collect_cmd(
     limit: int = typer.Option(
         100, "--limit", "-n", help="Number of top-selling Steam games to collect."
     ),
+    sample_broad: int = typer.Option(
+        0,
+        "--sample-broad",
+        "-b",
+        min=0,
+        help="Optional count of broader Steam New & Trending / long-tail titles to sample to reduce survivorship bias.",
+    ),
     db_path: Path = typer.Option(
         DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
     ),
@@ -40,10 +47,15 @@ def collect_cmd(
     db = SteamPulseDB(db_path=db_path)
     pipeline = CollectionPipeline(db=db)
 
+    broad_msg = (
+        f" + [bold green]{sample_broad}[/bold green] Broad Long-Tail Samples"
+        if sample_broad > 0
+        else ""
+    )
     console.print(
         Panel.fit(
             f"[bold cyan]SteamPulse Live Collector[/bold cyan]\n"
-            f"Fetching Top [bold yellow]{limit}[/bold yellow] Steam Top Sellers + CCU + Reviews + Developer News...",
+            f"Fetching Top [bold yellow]{limit}[/bold yellow] Steam Top Sellers{broad_msg} + CCU + Reviews + Developer News...",
             border_style="cyan",
         )
     )
@@ -55,7 +67,7 @@ def collect_cmd(
         TextColumn("[bold green]{task.completed}/{task.total}[/bold green]"),
         console=console,
     ) as progress:
-        task_id = progress.add_task("Enriching games...", total=limit)
+        task_id = progress.add_task("Enriching games...", total=limit + sample_broad)
 
         def _on_progress(done: int, total: int, name: str) -> None:
             progress.update(
@@ -66,12 +78,17 @@ def collect_cmd(
             )
 
         summary = asyncio.run(
-            pipeline.collect_top_sellers(limit=limit, progress_callback=_on_progress)
+            pipeline.collect_top_sellers(
+                limit=limit,
+                sample_broad=sample_broad,
+                progress_callback=_on_progress,
+            )
         )
 
     console.print(
         f"\n[bold green]Collection Complete![/bold green] "
-        f"Games: [bold]{summary['games_collected']}[/bold] | "
+        f"Games: [bold]{summary['games_collected']}[/bold] "
+        f"(Broad Sample: [bold]{summary.get('broad_samples_collected', 0)}[/bold]) | "
         f"Tag Links: [bold]{summary['tags_stored']}[/bold] | "
         f"Dev Announcements: [bold]{summary['announcements_analyzed']}[/bold] | "
         f"Sales Estimates: [bold]{summary['sales_estimates_computed']}[/bold] | "
@@ -269,6 +286,12 @@ def simulate_cmd(
     price: float = typer.Option(24.99, "--price", "-p", help="Target launch price in USD."),
     score: float = typer.Option(86.0, "--score", "-s", help="Target review score percentage."),
     updates: int = typer.Option(6, "--updates", "-u", help="Planned major updates per year."),
+    cohort: str = typer.Option(
+        "auto",
+        "--cohort",
+        "-c",
+        help="Comparison cohort scope: 'auto', 'top-sellers', or 'broad-sample'.",
+    ),
     db_path: Path = typer.Option(
         DEFAULT_DB_PATH, "--db", help="Path to the local DuckDB database."
     ),
@@ -290,15 +313,19 @@ def simulate_cmd(
         price_usd=price,
         target_review_score=score,
         planned_updates_per_year=updates,
+        cohort_scope=cohort,
     )
 
+    risk = str(res.get("survivorship_bias_risk") or "high").upper()
+    risk_style = "green" if risk == "LOW" else ("yellow" if risk == "MODERATE" else "red")
     console.print(
         Panel.fit(
-            f"[bold cyan]Market Potential Simulation[/bold cyan]\n"
+            f"[bold cyan]Market Potential Simulation — {res.get('cohort_label', 'Top-Seller Cohort')}[/bold cyan]\n"
             f"Tags: [bold yellow]{', '.join(tag_list)}[/bold yellow] | "
             f"Price: [bold green]${price:.2f}[/bold green] | "
             f"Target Review Score: [bold]{score:.0f}%[/bold] | "
-            f"Comparable Titles: [bold]{res['comparable_count']}[/bold]\n\n"
+            f"Comparable Titles: [bold]{res['comparable_count']}/{res.get('catalog_total_count', res['comparable_count'])}[/bold] | "
+            f"Bias Risk: [bold {risk_style}]{risk}[/bold {risk_style}]\n\n"
             f"• Conservative (P25): [bold]{res['owners_p25']:,}[/bold] copies  "
             f"([green]${res['net_revenue_p25_usd']:,.0f}[/green] Net USD)\n"
             f"• Expected Median (P50): [bold yellow]{res['owners_p50']:,}[/bold yellow] copies  "
@@ -306,7 +333,8 @@ def simulate_cmd(
             f"• Strong Hit (P75): [bold]{res['owners_p75']:,}[/bold] copies  "
             f"([green]${res['net_revenue_p75_usd']:,.0f}[/green] Net USD)\n"
             f"• Breakout Hit (P90): [bold cyan]{res['owners_p90']:,}[/bold cyan] copies  "
-            f"([bold green]${res['net_revenue_p90_usd']:,.0f}[/bold green] Net USD)",
+            f"([bold green]${res['net_revenue_p90_usd']:,.0f}[/bold green] Net USD)\n\n"
+            f"[dim]{res.get('cohort_disclaimer', '')}[/dim]",
             border_style="green",
         )
     )

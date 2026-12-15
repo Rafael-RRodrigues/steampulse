@@ -44,6 +44,10 @@ def test_cli_analyze_simulate_and_export_site_on_populated_db(tmp_path: Path) ->
     assert "Steam Top Sellers" in res_analyze.stdout
     assert "ELDEN RING" in res_analyze.stdout
 
+    res_collect_help = runner.invoke(app, ["collect", "--help"])
+    assert res_collect_help.exit_code == 0
+    assert "--sample-broad" in res_collect_help.stdout
+
     res_sim = runner.invoke(
         app,
         [
@@ -54,12 +58,16 @@ def test_cli_analyze_simulate_and_export_site_on_populated_db(tmp_path: Path) ->
             "19.99",
             "--score",
             "90",
+            "--cohort",
+            "top-sellers",
             "--db",
             str(db_path),
         ],
     )
     assert res_sim.exit_code == 0
     assert "Market Potential Simulation" in res_sim.stdout
+    assert "Top-Seller Cohort Benchmark" in res_sim.stdout
+    assert "Bias Risk:" in res_sim.stdout
     assert "Expected Median (P50)" in res_sim.stdout
 
     site_dir = tmp_path / "site_out"

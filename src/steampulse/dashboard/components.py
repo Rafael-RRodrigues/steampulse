@@ -1201,6 +1201,55 @@ def render_simulator_projection_kpis(sim_res: dict[str, Any]) -> None:
     st.markdown(_clean_html(html_block), unsafe_allow_html=True)
 
 
+def render_simulator_cohort_banner(sim_res: dict[str, Any]) -> None:
+    """Render an Executive Bento cohort scope and survivorship-bias disclosure banner."""
+    if not sim_res:
+        return
+    label = html.escape(str(sim_res.get("cohort_label") or "Top-Seller Cohort Benchmark"))
+    risk = str(sim_res.get("survivorship_bias_risk") or "high").lower()
+    disclaimer = html.escape(str(sim_res.get("cohort_disclaimer") or ""))
+    comp_cnt = int(sim_res.get("comparable_count") or 0)
+    total_cnt = int(sim_res.get("catalog_total_count") or comp_cnt)
+    breakdown = sim_res.get("cohort_breakdown") or {}
+
+    if risk == "low":
+        risk_pill = '<span class="sp-pill sp-pill-emerald">Low Bias Risk</span>'
+        border_accent = "#10B981"
+    elif risk == "moderate":
+        risk_pill = '<span class="sp-pill sp-pill-blue">Moderate Bias Risk</span>'
+        border_accent = "#2563EB"
+    else:
+        risk_pill = '<span class="sp-pill sp-pill-amber">⚠ Top-Seller Cohort Bias</span>'
+        border_accent = "#F59E0B"
+
+    parts = [
+        f"{int(breakdown.get('top_sellers', 0))} Top Sellers",
+        f"{int(breakdown.get('benchmarks', 0))} Benchmarks",
+        f"{int(breakdown.get('broad_sample', 0))} Broad Sample",
+    ]
+    if int(breakdown.get("demo_snapshot", 0)) > 0:
+        parts.append(f"{int(breakdown['demo_snapshot'])} Demo")
+    breakdown_str = html.escape(" • ".join(parts))
+
+    banner_html = f"""
+    <div class="sp-bento-card" style="padding:14px 18px; margin-bottom:14px; border-left:4px solid {border_accent};">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:0.88rem; font-weight:800; color:#0F172A;">{label}</span>
+                {risk_pill}
+            </div>
+            <div style="font-size:0.75rem; font-weight:700; color:#475569;">
+                Sample: {comp_cnt} matched / {total_cnt} catalog ({breakdown_str})
+            </div>
+        </div>
+        <div style="font-size:0.77rem; color:#475569; line-height:1.45;">
+            {disclaimer}
+        </div>
+    </div>
+    """
+    st.markdown(_clean_html(banner_html), unsafe_allow_html=True)
+
+
 def render_calibration_metrics_row(cal_metrics: dict[str, Any] | None) -> None:
     """Render 4 Executive SaaS KPI cards displaying K-fold cross-validated calibration diagnostics."""
     m = cal_metrics or {}
@@ -1553,7 +1602,12 @@ def render_saas_games_table(
     for idx, r in enumerate(rows):
         app_id = int(r["app_id"])
         rank = r.get("top_seller_rank")
-        rank_str = f"#{rank}" if rank else "Bench"
+        if rank:
+            rank_str = f"#{rank}"
+        elif str(r.get("data_source") or "") == "broad_sample":
+            rank_str = "Sample"
+        else:
+            rank_str = "Bench"
         raw_name = str(r.get("name") or "Unknown")
         name = html.escape(raw_name)
         dev = html.escape(str(r.get("developer") or r.get("publisher") or "Steam Studio")[:26])

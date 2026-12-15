@@ -208,12 +208,13 @@ class CollectionPipeline:
         self,
         limit: int = 100,
         include_benchmarks: bool = True,
+        sample_broad: int = 0,
         progress_callback: Callable[[int, int, str], None] | None = None,
     ) -> dict[str, int]:
         """
         Collect the top `limit` best-selling games on Steam plus key milestone benchmark titles
-        (Elden Ring, Elden Ring Nightreign, Shadow of the Erdtree, Palworld, Enshrouded, KCD2, Balatro),
-        enrich with global review histograms, live CCU, 100-post developer announcements, and tags,
+        and an optional stratified `sample_broad` of New & Trending / long-tail releases,
+        enrich with global review histograms, live CCU, developer announcements, and tags,
         store in DuckDB, and run the hybrid sales estimation model.
         """
         started_at = datetime.now(UTC).replace(tzinfo=None)
@@ -225,6 +226,7 @@ class CollectionPipeline:
             "ccu_misses": 0,
             "review_histogram_misses": 0,
         }
+        broad_count = 0
 
         async with self._build_http_client() as client:
             base_games = await self.steam_client.fetch_top_sellers(
@@ -278,6 +280,18 @@ class CollectionPipeline:
                                 }
                             )
 
+            if sample_broad > 0:
+                broad_games = await self.steam_client.fetch_broad_sample(
+                    client,
+                    limit=sample_broad,
+                    exclude_app_ids=seen_ids,
+                    retry_counter=health,
+                )
+                broad_count = len(broad_games)
+                for bg in broad_games:
+                    seen_ids.add(int(bg["app_id"]))
+                base_games.extend(broad_games)
+
             total = len(base_games)
             enriched_games: list[dict[str, Any]] = []
             all_tags: list[dict[str, Any]] = []
@@ -300,11 +314,16 @@ class CollectionPipeline:
 
         enriched_games.sort(key=lambda x: int(x.get("top_seller_rank") or 9999))
 
+        run_scope = (
+            f"top_sellers:{limit}+broad:{sample_broad}"
+            if sample_broad > 0
+            else f"top_sellers:{limit}"
+        )
         sync_stats = self.db.sync_catalog_snapshot(
             enriched_games,
             all_tags,
             all_announcements,
-            scope=f"top_sellers:{limit}",
+            scope=run_scope,
             clear_previous_ranks=True,
             started_at=started_at,
         )
@@ -317,6 +336,7 @@ class CollectionPipeline:
 
         summary = {
             "games_collected": int(sync_stats["games_stored"]),
+            "broad_samples_collected": broad_count,
             "tags_stored": int(sync_stats["tags_stored"]),
             "announcements_analyzed": int(sync_stats["announcements_stored"]),
             "sales_estimates_computed": n_est,
@@ -326,10 +346,11 @@ class CollectionPipeline:
             "review_histogram_misses": int(health["review_histogram_misses"]),
         }
         logger.info(
-            "Collection run finished scope=top_sellers:%d games=%d tags=%d announcements=%d "
+            "Collection run finished scope=%s games=%d broad=%d tags=%d announcements=%d "
             "estimates=%d retries=%d steamspy_misses=%d ccu_misses=%d review_histogram_misses=%d",
-            limit,
+            run_scope,
             summary["games_collected"],
+            summary["broad_samples_collected"],
             summary["tags_stored"],
             summary["announcements_analyzed"],
             summary["sales_estimates_computed"],

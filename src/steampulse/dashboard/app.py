@@ -27,6 +27,7 @@ from steampulse.dashboard.components import (
     render_milestone_feed_list,
     render_milestone_spotlight_grid,
     render_saas_games_table,
+    render_simulator_cohort_banner,
     render_simulator_projection_kpis,
     render_single_game_hero_card,
     render_sparkline_kpi_row,
@@ -172,6 +173,9 @@ def main() -> None:
         collect_limit = st.number_input(
             "Top Sellers Scope", min_value=20, max_value=100, value=100, step=10
         )
+        broad_sample_limit = st.number_input(
+            "Broad Long-Tail Sample", min_value=0, max_value=100, value=0, step=10
+        )
         if st.button("⚡ Sync Steam Telemetry", use_container_width=True, type="primary"):
             pipeline = CollectionPipeline(db=db)
             progress_bar = st.progress(0, text="Syncing Steam Top Sellers & Announcements...")
@@ -181,7 +185,11 @@ def main() -> None:
                 progress_bar.progress(pct, text=f"[{done}/{total}] {name[:24]}")
 
             summary = asyncio.run(
-                pipeline.collect_top_sellers(limit=int(collect_limit), progress_callback=_cb)
+                pipeline.collect_top_sellers(
+                    limit=int(collect_limit),
+                    sample_broad=int(broad_sample_limit),
+                    progress_callback=_cb,
+                )
             )
             load_data.clear()
             load_calibration_metrics.clear()
@@ -766,7 +774,7 @@ def main() -> None:
             options=available_tags,
             default=default_tags,
         )
-        p2, p3, p4 = st.columns(3)
+        p2, p3, p4, p5 = st.columns([1.0, 1.0, 1.0, 1.35])
         sim_price = p2.number_input(
             "Launch Price ($ USD)",
             min_value=4.99,
@@ -779,6 +787,16 @@ def main() -> None:
         )
         sim_updates = p4.slider(
             "Major Updates / Year", min_value=0, max_value=16, value=6
+        )
+        cohort_label_map = {
+            "Auto (Full Catalog)": "auto",
+            "Top-Seller Cohort Only": "top_sellers",
+            "Broad Long-Tail Sample": "broad_sample",
+        }
+        sim_cohort_choice = p5.selectbox(
+            "Comparison Cohort",
+            options=list(cohort_label_map.keys()),
+            index=0,
         )
 
         st.write("")
@@ -793,8 +811,10 @@ def main() -> None:
                 price_usd=float(sim_price),
                 target_review_score=float(sim_score),
                 planned_updates_per_year=int(sim_updates),
+                cohort_scope=cohort_label_map[sim_cohort_choice],
             )
             if sim_res:
+                render_simulator_cohort_banner(sim_res)
                 # Dedicated Simulator Projection KPI Cards (P25, P50 Target, P75, P90)
                 render_simulator_projection_kpis(sim_res)
 
@@ -829,7 +849,7 @@ def main() -> None:
                         text="Label",
                         color="Scenario",
                         color_discrete_sequence=["#94A3B8", "#2563EB", "#10B981", "#8B5CF6"],
-                        title=f"Projected Net Revenue ({sim_res['comparable_count']} Comparable Titles)",
+                        title=f"Projected Net Revenue — {sim_res.get('cohort_label', 'Top-Seller Cohort')} ({sim_res['comparable_count']} Titles)",
                     )
                     fig_sim.update_traces(
                         textposition="outside",

@@ -36,7 +36,7 @@
   - [x] Narrow Cyrillic/language filtering in `ISteamNews` to a proportional threshold (>25%) so multilingual English patch notes aren't dropped.
 - [ ] **Phase 2 — Data Modeling, ML Calibration & Bias Control (P1)**
   - [x] Fix ML target circularity & leakage: train only on verified milestone ground-truths (or residual multiplier calibration) with k-fold cross-validation and logged MAE/MAPE/RMSLE metrics.
-  - [ ] Address Top-Seller survivorship bias in `simulate_new_game()` by sampling a broader stratified Steam catalog (or explicitly labeling "Top-Seller Cohort" vs "All-Steam" baselines).
+  - [x] Address Top-Seller survivorship bias in `simulate_new_game()` by sampling a broader stratified Steam catalog (or explicitly labeling "Top-Seller Cohort" vs "All-Steam" baselines).
   - [ ] Surface unused persisted assets: wire `ccu_snapshots` historical charts and `analyze_yearly_trends()` into CLI and Dashboard.
   - [x] Wrap DuckDB writes in single atomic transactions, add schema migrations, and add `@st.cache_data` (with explicit invalidation on sync) in Streamlit.
 - [ ] **Phase 3 — Modularization & UI Architecture (P2)**

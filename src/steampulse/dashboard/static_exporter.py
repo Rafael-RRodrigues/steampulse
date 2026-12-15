@@ -659,12 +659,14 @@ def build_dashboard_payload(
         )
 
     cal_metrics = db.fetch_latest_calibration_metrics()
+    cohort_summary = analyzer.summarize_catalog_cohorts(games_df)
 
     return {
         "generated_at_utc": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "reference_year": current_year(),
         "is_demo_snapshot": is_demo,
         "calibration_metrics": cal_metrics or {},
+        "cohort_summary": cohort_summary,
         "economic_constants": {
             "regional_pricing_factor": REGIONAL_PRICING_FACTOR,
             "average_discount_realization": AVERAGE_DISCOUNT_REALIZATION,
@@ -1236,7 +1238,7 @@ def _render_static_html(payload_json: str) -> str:
             Click subgenre &amp; mechanic tags below, adjust launch price, review score, and update cadence to model P25–P90 cohort benchmarks.
           </div>
           <div class="tag-picker" id="sim-tag-picker"></div>
-          <div class="controls-row" style="grid-template-columns: repeat(3, 1fr); margin-bottom:0;">
+          <div class="controls-row" style="grid-template-columns: repeat(4, 1fr); margin-bottom:0;">
             <div class="control-group">
               <label class="control-label" for="sim-price">Launch Price ($ USD)</label>
               <input id="sim-price" type="number" min="4.99" max="69.99" step="1" value="29.99" />
@@ -1249,8 +1251,17 @@ def _render_static_html(payload_json: str) -> str:
               <label class="control-label" for="sim-updates">Major Updates / Year: <span id="sim-updates-val">6</span></label>
               <input id="sim-updates" type="range" min="0" max="16" value="6" />
             </div>
+            <div class="control-group">
+              <label class="control-label" for="sim-cohort">Comparison Cohort</label>
+              <select id="sim-cohort">
+                <option value="auto">Auto (Full Catalog)</option>
+                <option value="top_sellers">Top-Seller Cohort Only</option>
+                <option value="broad_sample">Broad Long-Tail Sample</option>
+              </select>
+            </div>
           </div>
         </div>
+        <div id="sim-cohort-banner" style="margin-bottom:14px;"></div>
         <div class="grid-4" id="sim-kpis"></div>
         <div class="grid-asymmetric" style="grid-template-columns: 1.25fr 1fr;">
           <div class="card"><div id="chart-sim" class="chart-box"></div></div>
@@ -1396,8 +1407,9 @@ def _render_static_html(payload_json: str) -> str:
           else if (p50 >= 2e6) stage = `<span class="pill pill-blue">Blockbuster ML</span>`;
           const tags = String(r.top_tags || r.genres || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 2)
             .map(t => `<span class="pill pill-slate">${{esc(t)}}</span>`).join(" ");
+          const rankTxt = r.top_seller_rank ? ("#" + r.top_seller_rank) : (r.data_source === "broad_sample" ? "Sample" : "Bench");
           return `<tr class="${{idx < 3 ? "featured" : ""}}" data-appid="${{r.app_id}}">
-            <td style="font-weight:700; color:#64748B; white-space:nowrap;">${{r.top_seller_rank ? "#" + r.top_seller_rank : "Bench"}}</td>
+            <td style="font-weight:700; color:#64748B; white-space:nowrap;">${{rankTxt}}</td>
             <td><div class="game-cell">${{thumbHtml(r.app_id, r.name)}}<div><div class="game-name">${{esc(r.name)}}</div><div class="game-sub">${{esc(String(r.developer || "Steam Studio").slice(0, 26))}} • ${{r.release_year || "—"}}</div></div></div></td>
             <td>${{stage}}</td>
             <td><strong>${{Number(r.review_score_pct || 0).toFixed(1)}}%</strong><div class="game-sub">${{fmtCompact(r.total_reviews)}} revs</div></td>
@@ -1801,22 +1813,88 @@ def _render_static_html(payload_json: str) -> str:
         const price = Math.max(0, Number(document.getElementById("sim-price").value || 29.99));
         const score = Number(document.getElementById("sim-score").value || 86);
         const updates = Number(document.getElementById("sim-updates").value || 6);
+        const cohortChoice = document.getElementById("sim-cohort").value || "auto";
         document.getElementById("sim-score-val").textContent = `${{score}}%`;
         document.getElementById("sim-updates-val").textContent = String(updates);
 
         if (!selectedSimTags.size || !GAMES.length) {{
+          document.getElementById("sim-cohort-banner").innerHTML = "";
           document.getElementById("sim-kpis").innerHTML = `<div class="card" style="grid-column:1/-1;">Select at least one tag above to run the simulation.</div>`;
           return;
         }}
 
+        const breakdown = {{
+          top_sellers: GAMES.filter(g => g.data_source === "steam_top_sellers" || (!g.data_source && g.top_seller_rank != null)).length,
+          benchmarks: GAMES.filter(g => g.data_source === "milestone_benchmark").length,
+          broad_sample: GAMES.filter(g => g.data_source === "broad_sample").length,
+          demo_snapshot: GAMES.filter(g => g.data_source === "demo_snapshot").length
+        }};
+
+        let activeGames = GAMES;
+        let cohortFallback = false;
+        if (cohortChoice === "broad_sample") {{
+          const filtered = GAMES.filter(g => g.data_source === "broad_sample");
+          if (filtered.length) activeGames = filtered;
+          else cohortFallback = true;
+        }} else if (cohortChoice === "top_sellers") {{
+          const filtered = GAMES.filter(g => ["steam_top_sellers", "milestone_benchmark", "demo_snapshot", ""].includes(String(g.data_source || "")) || Boolean(g.in_latest_top_sellers));
+          if (filtered.length) activeGames = filtered;
+          else cohortFallback = true;
+        }}
+
+        const activeBroad = activeGames.filter(g => g.data_source === "broad_sample").length;
+        const broadRatio = activeGames.length ? (activeBroad / activeGames.length) * 100 : 0;
+
         let comps = [];
-        for (const g of GAMES) {{
+        for (const g of activeGames) {{
           const gTags = tagsByApp.get(Number(g.app_id)) || new Set();
           let overlap = 0;
           for (const t of selectedSimTags) if (gTags.has(t)) overlap++;
           if (overlap > 0) comps.push({{ ...g, matching_tags_count: overlap, weight: Math.pow(overlap, 2.2) }});
         }}
-        if (!comps.length) comps = GAMES.map(g => ({{ ...g, matching_tags_count: 0, weight: 1.0 }}));
+        if (!comps.length) comps = activeGames.map(g => ({{ ...g, matching_tags_count: 0, weight: 1.0 }}));
+
+        let cohortLabel = "Top-Seller Cohort Benchmark";
+        let biasRisk = "high";
+        let disclaimer = "";
+        if (cohortChoice === "broad_sample" && activeBroad > 0) {{
+          cohortLabel = "Broad Steam Sample (Long-Tail Included)";
+          biasRisk = "low";
+          disclaimer = `Modeled from ${{comps.length}} comparable titles inside the ${{activeGames.length}}-title broad Steam sample (excludes Top-100 hit selection bias).`;
+        }} else if (activeBroad > 0) {{
+          cohortLabel = "Stratified Catalog (Top Sellers + Broad Sample)";
+          biasRisk = broadRatio >= 30 ? "low" : "moderate";
+          const hint = broadRatio < 30
+            ? "Sample more long-tail titles (steampulse collect --sample-broad 100) to further dampen hit bias."
+            : "Percentiles reflect both breakout hits and broader long-tail Steam launches.";
+          disclaimer = `Stratified cohort blending Top Sellers with ${{activeBroad}} broader long-tail Steam titles (${{broadRatio.toFixed(0)}}% broad sample). ${{hint}}`;
+        }} else {{
+          const fbNote = cohortFallback ? " Requested broad sample is not in this snapshot; showing Top-Seller Cohort." : "";
+          disclaimer = `Survivorship Bias Notice: Projections reflect ${{comps.length}} matching titles in Steam's Top-Seller & Benchmark Cohort (${{activeGames.length}} commercial winners), NOT the all-Steam launch median. Run steampulse collect --sample-broad 50 to include long-tail releases.${{fbNote}}`;
+        }}
+
+        const riskPill = biasRisk === "low"
+          ? `<span class="pill pill-emerald">Low Bias Risk</span>`
+          : biasRisk === "moderate"
+            ? `<span class="pill pill-blue">Moderate Bias Risk</span>`
+            : `<span class="pill pill-amber">⚠ Top-Seller Cohort Bias</span>`;
+        const borderAccent = biasRisk === "low" ? "#10B981" : biasRisk === "moderate" ? "#2563EB" : "#F59E0B";
+        const parts = [`${{breakdown.top_sellers}} Top Sellers`, `${{breakdown.benchmarks}} Benchmarks`, `${{breakdown.broad_sample}} Broad Sample`];
+        if (breakdown.demo_snapshot > 0) parts.push(`${{breakdown.demo_snapshot}} Demo`);
+        document.getElementById("sim-cohort-banner").innerHTML = `
+          <div class="card" style="padding:14px 18px; border-left:4px solid ${{borderAccent}};">
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:0.88rem; font-weight:800; color:#0F172A;">${{esc(cohortLabel)}}</span>
+                ${{riskPill}}
+              </div>
+              <div style="font-size:0.75rem; font-weight:700; color:#475569;">
+                Sample: ${{comps.length}} matched / ${{GAMES.length}} catalog (${{esc(parts.join(" • "))}})
+              </div>
+            </div>
+            <div style="font-size:0.77rem; color:#475569; line-height:1.45;">${{esc(disclaimer)}}</div>
+          </div>
+        `;
 
         const totalW = comps.reduce((s, c) => s + c.weight, 0) || 1;
         const sorted = [...comps].sort((a,b) => Number(a.estimated_owners_p50 || 10000) - Number(b.estimated_owners_p50 || 10000));
@@ -1864,7 +1942,7 @@ def _render_static_html(payload_json: str) -> str:
           textposition: "outside",
           marker: {{ color: ["#94A3B8", "#2563EB", "#10B981", "#8B5CF6"] }}
         }}], {{
-          ...basePlotlyLayout(`Projected Net Revenue (${{comps.length}} Comparable Titles)`, 360, false),
+          ...basePlotlyLayout(`Projected Net Revenue — ${{cohortLabel}} (${{comps.length}} Titles)`, 360, false),
           yaxis: {{ tickprefix: "$", gridcolor: "#F1F5F9" }}
         }}, {{ responsive: true, displayModeBar: false }});
 
@@ -1947,7 +2025,7 @@ def _render_static_html(payload_json: str) -> str:
         chip.classList.toggle("selected");
         renderSimulator();
       }});
-      ["sim-price", "sim-score", "sim-updates"].forEach(id =>
+      ["sim-price", "sim-score", "sim-updates", "sim-cohort"].forEach(id =>
         document.getElementById(id).addEventListener("input", renderSimulator)
       );
 

@@ -211,34 +211,47 @@ class SteamAPIClient:
             logger.warning("Failed to fetch Steam popular tag map: %s", exc)
             return {}
 
-    async def fetch_top_sellers(
+    async def _fetch_search_results(
         self,
         client: httpx.AsyncClient,
-        limit: int = 100,
         *,
+        limit: int,
+        search_filter: str,
+        data_source: str,
+        assign_ranks: bool,
+        start_offset: int = 0,
+        max_start: int = 300,
+        sort_by: str | None = None,
+        exclude_app_ids: set[int] | None = None,
+        tag_map: dict[int, str] | None = None,
         retry_counter: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
-        """
-        Fetch the top `limit` best-selling games directly from Steam's Top Sellers tab
-        (`filter=topsellers&category1=998` where category1=998 filters for standalone games).
-        """
-        tag_map = await self.fetch_popular_tag_map(client, retry_counter=retry_counter)
+        """Fetch paginated standalone game listings (`category1=998`) from Steam Store search."""
+        resolved_tags = (
+            tag_map
+            if tag_map is not None
+            else await self.fetch_popular_tag_map(client, retry_counter=retry_counter)
+        )
         collected: list[dict[str, Any]] = []
-        seen_app_ids: set[int] = set()
-        start = 0
+        seen_app_ids: set[int] = set(exclude_app_ids or set())
+        start = start_offset
         page_size = 100
 
-        while len(collected) < limit and start < 300:
-            params = {
+        while len(collected) < limit and start < max_start:
+            params: dict[str, str] = {
                 "query": "",
                 "start": str(start),
                 "count": str(page_size),
-                "filter": "topsellers",
                 "category1": "998",
                 "infinite": "1",
                 "cc": "us",
                 "l": "en",
             }
+            if search_filter:
+                params["filter"] = search_filter
+            if sort_by:
+                params["sort_by"] = sort_by
+
             resp = await self._get(
                 client,
                 STEAM_SEARCH_RESULTS_URL,
@@ -292,7 +305,7 @@ class SteamAPIClient:
                     try:
                         tid_list = json.loads(raw_tagids)
                         for tid in tid_list:
-                            tname = tag_map.get(int(tid))
+                            tname = resolved_tags.get(int(tid))
                             if tname and tname not in tag_names:
                                 tag_names.append(tname)
                     except (ValueError, TypeError) as exc:
@@ -302,7 +315,7 @@ class SteamAPIClient:
                 is_free = price_cents == 0 or ("Free to Play" in tag_names[:5])
 
                 seen_app_ids.add(app_id)
-                rank = len(collected) + 1
+                rank = (len(collected) + 1) if assign_ranks else None
                 collected.append(
                     {
                         "app_id": app_id,
@@ -327,7 +340,7 @@ class SteamAPIClient:
                         "genres": ", ".join(tag_names[:3]),
                         "initial_tags": tag_names,
                         "is_dlc": False,
-                        "data_source": "steam_top_sellers",
+                        "data_source": data_source,
                     }
                 )
                 if len(collected) >= limit:
@@ -336,6 +349,79 @@ class SteamAPIClient:
             start += page_size
 
         return collected
+
+    async def fetch_top_sellers(
+        self,
+        client: httpx.AsyncClient,
+        limit: int = 100,
+        *,
+        retry_counter: dict[str, int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Fetch the top `limit` best-selling games directly from Steam's Top Sellers tab
+        (`filter=topsellers&category1=998` where category1=998 filters for standalone games).
+        """
+        return await self._fetch_search_results(
+            client,
+            limit=limit,
+            search_filter="topsellers",
+            data_source="steam_top_sellers",
+            assign_ranks=True,
+            start_offset=0,
+            max_start=300,
+            retry_counter=retry_counter,
+        )
+
+    async def fetch_broad_sample(
+        self,
+        client: httpx.AsyncClient,
+        limit: int = 50,
+        *,
+        exclude_app_ids: set[int] | None = None,
+        retry_counter: dict[str, int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Fetch a stratified broader Steam catalog sample across 'New & Trending' (`popularnew`)
+        and deeper catalog search strata to mitigate Top-Seller survivorship bias.
+        """
+        if limit <= 0:
+            return []
+
+        tag_map = await self.fetch_popular_tag_map(client, retry_counter=retry_counter)
+        seen_ids: set[int] = set(exclude_app_ids or set())
+        sampled: list[dict[str, Any]] = []
+
+        # Strata: (filter_name, sort_by, start_offset, max_start, target_fraction)
+        strata: list[tuple[str, str | None, int, int, float]] = [
+            ("popularnew", None, 0, 200, 0.50),
+            ("", "Released_DESC", 100, 400, 0.50),
+        ]
+
+        for filter_name, sort_by, start_off, max_start, frac in strata:
+            remaining = limit - len(sampled)
+            if remaining <= 0:
+                break
+            quota = remaining if filter_name == "" else max(1, round(limit * frac))
+            batch = await self._fetch_search_results(
+                client,
+                limit=min(quota, remaining),
+                search_filter=filter_name,
+                sort_by=sort_by,
+                data_source="broad_sample",
+                assign_ranks=False,
+                start_offset=start_off,
+                max_start=max_start,
+                exclude_app_ids=seen_ids,
+                tag_map=tag_map,
+                retry_counter=retry_counter,
+            )
+            for item in batch:
+                aid = int(item["app_id"])
+                if aid not in seen_ids:
+                    seen_ids.add(aid)
+                    sampled.append(item)
+
+        return sampled[:limit]
 
     async def fetch_review_histogram(
         self,

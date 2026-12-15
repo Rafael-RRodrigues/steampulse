@@ -25,6 +25,16 @@ class SimulationResult(TypedDict, total=False):
     target_review_score: float
     planned_updates_per_year: int
     comparable_count: int
+    catalog_total_count: int
+    cohort_scope: str
+    cohort_label: str
+    survivorship_bias_risk: str
+    cohort_disclaimer: str
+    cohort_breakdown: dict[str, int]
+    broad_sample_ratio_pct: float
+    has_broad_sample: bool
+    comparable_fallback_used: bool
+    cohort_fallback_used: bool
     owners_p25: int
     owners_p50: int
     owners_p75: int
@@ -446,6 +456,32 @@ class MarketTrendAnalyzer:
             by=["synergy_lift", "pair_median_owners"], descending=[True, True]
         )
 
+    @staticmethod
+    def summarize_catalog_cohorts(enriched_games_df: pl.DataFrame) -> dict[str, int]:
+        """Count catalog composition across Top Sellers, Benchmarks, Broad Sample, and On-Demand entries."""
+        counts = {
+            "top_sellers": 0,
+            "benchmarks": 0,
+            "broad_sample": 0,
+            "on_demand": 0,
+            "demo_snapshot": 0,
+        }
+        if enriched_games_df.is_empty():
+            return counts
+        for g in enriched_games_df.to_dicts():
+            src = str(g.get("data_source") or "")
+            if src == "broad_sample":
+                counts["broad_sample"] += 1
+            elif src == "milestone_benchmark":
+                counts["benchmarks"] += 1
+            elif src == "on_demand_lookup":
+                counts["on_demand"] += 1
+            elif src == "demo_snapshot":
+                counts["demo_snapshot"] += 1
+            else:
+                counts["top_sellers"] += 1
+        return counts
+
     def simulate_new_game(
         self,
         enriched_games_df: pl.DataFrame,
@@ -455,12 +491,51 @@ class MarketTrendAnalyzer:
         target_review_score: float = 85.0,
         planned_updates_per_year: int = 6,
         reference_year: int | None = None,
+        cohort_scope: str = "auto",
     ) -> SimulationResult:
-        """Simulate expected sales percentiles and net revenue for a hypothetical new game."""
+        """
+        Simulate expected sales percentiles and net revenue for a hypothetical new game,
+        with explicit cohort scope selection and survivorship-bias disclosures.
+        """
         if enriched_games_df.is_empty() or tags_df.is_empty() or not selected_tags:
             return {}
 
         ref_year = reference_year or current_year()
+        raw_scope = str(cohort_scope or "auto").strip().lower().replace("-", "_")
+        if raw_scope not in ("auto", "top_sellers", "broad_sample", "all_catalog"):
+            raw_scope = "auto"
+
+        all_games = enriched_games_df.to_dicts()
+        cohort_breakdown = self.summarize_catalog_cohorts(enriched_games_df)
+        has_broad_sample = cohort_breakdown["broad_sample"] > 0
+
+        cohort_fallback_used = False
+        if raw_scope == "broad_sample":
+            active_games = [g for g in all_games if str(g.get("data_source") or "") == "broad_sample"]
+            if not active_games:
+                active_games = list(all_games)
+                cohort_fallback_used = True
+        elif raw_scope == "top_sellers":
+            active_games = [
+                g
+                for g in all_games
+                if str(g.get("data_source") or "")
+                in ("steam_top_sellers", "milestone_benchmark", "demo_snapshot", "")
+                or bool(g.get("in_latest_top_sellers"))
+            ]
+            if not active_games:
+                active_games = list(all_games)
+                cohort_fallback_used = True
+        else:
+            active_games = list(all_games)
+
+        active_broad_count = sum(
+            1 for g in active_games if str(g.get("data_source") or "") == "broad_sample"
+        )
+        broad_ratio_pct = (
+            round((active_broad_count / len(active_games)) * 100.0, 1) if active_games else 0.0
+        )
+
         chosen_set = set(selected_tags)
         tags_by_app: dict[int, set[str]] = {}
         for r in tags_df.to_dicts():
@@ -469,7 +544,7 @@ class MarketTrendAnalyzer:
         comparable_games: list[dict[str, Any]] = []
         weights: list[float] = []
 
-        for g in enriched_games_df.to_dicts():
+        for g in active_games:
             aid = int(g["app_id"])
             g_tags = tags_by_app.get(aid, set())
             overlap = len(chosen_set.intersection(g_tags))
@@ -479,9 +554,47 @@ class MarketTrendAnalyzer:
                 comparable_games.append(g_copy)
                 weights.append(float(overlap**2.2))
 
+        comparable_fallback_used = False
         if not comparable_games:
-            comparable_games = enriched_games_df.to_dicts()
+            comparable_fallback_used = True
+            comparable_games = [dict(g, matching_tags_count=0) for g in active_games]
             weights = [1.0] * len(comparable_games)
+
+        if raw_scope == "broad_sample" and active_broad_count > 0:
+            effective_scope = "broad_sample"
+            cohort_label = "Broad Steam Sample (Long-Tail Included)"
+            bias_risk = "low"
+            disclaimer = (
+                f"Modeled from {len(comparable_games)} comparable titles inside the {len(active_games)}-title "
+                f"broad Steam sample (excludes Top-100 hit selection bias)."
+            )
+        elif active_broad_count > 0:
+            effective_scope = "stratified_catalog"
+            cohort_label = "Stratified Catalog (Top Sellers + Broad Sample)"
+            bias_risk = "low" if broad_ratio_pct >= 30.0 else "moderate"
+            extra_hint = (
+                "Sample more long-tail titles (`steampulse collect --sample-broad 100`) to further dampen hit bias."
+                if broad_ratio_pct < 30.0
+                else "Percentiles reflect both breakout hits and broader long-tail Steam launches."
+            )
+            disclaimer = (
+                f"Stratified cohort blending Top Sellers with {active_broad_count} broader long-tail Steam titles "
+                f"({broad_ratio_pct:.0f}% broad sample). {extra_hint}"
+            )
+        else:
+            effective_scope = "top_seller_cohort"
+            cohort_label = "Top-Seller Cohort Benchmark"
+            bias_risk = "high"
+            fallback_note = (
+                " Requested broad sample is not in the DB yet; showing Top-Seller Cohort."
+                if cohort_fallback_used
+                else ""
+            )
+            disclaimer = (
+                f"Survivorship Bias Notice: Projections reflect {len(comparable_games)} matching titles in Steam's "
+                f"Top-Seller & Benchmark Cohort ({len(active_games)} commercial winners), NOT the all-Steam launch median. "
+                f"Run `steampulse collect --sample-broad 50` to include long-tail releases.{fallback_note}"
+            )
 
         owners_arr = np.array(
             [float(g["estimated_owners_p50"] or 10_000) for g in comparable_games]
@@ -524,7 +637,8 @@ class MarketTrendAnalyzer:
             sim_p90, price_usd, release_year=ref_year, reference_year=ref_year
         )
 
-        synergies_df = self.analyze_tag_synergies(enriched_games_df, tags_df, min_pair_count=2)
+        active_df = pl.DataFrame(active_games)
+        synergies_df = self.analyze_tag_synergies(active_df, tags_df, min_pair_count=2)
         recommended_tags: list[dict[str, Any]] = []
         if not synergies_df.is_empty():
             seen_rec: set[str] = set()
@@ -563,6 +677,16 @@ class MarketTrendAnalyzer:
             "target_review_score": target_review_score,
             "planned_updates_per_year": planned_updates_per_year,
             "comparable_count": len(comparable_games),
+            "catalog_total_count": len(all_games),
+            "cohort_scope": effective_scope,
+            "cohort_label": cohort_label,
+            "survivorship_bias_risk": bias_risk,
+            "cohort_disclaimer": disclaimer,
+            "cohort_breakdown": cohort_breakdown,
+            "broad_sample_ratio_pct": broad_ratio_pct,
+            "has_broad_sample": has_broad_sample,
+            "comparable_fallback_used": comparable_fallback_used,
+            "cohort_fallback_used": cohort_fallback_used,
             "owners_p25": sim_p25,
             "owners_p50": sim_p50,
             "owners_p75": sim_p75,
