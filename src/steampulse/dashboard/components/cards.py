@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from markupsafe import Markup
 
@@ -15,6 +15,9 @@ from steampulse.dashboard.components._common import (
     render_template,
     steam_thumb_parts,
 )
+
+if TYPE_CHECKING:
+    from steampulse.analytics.trend_analyzer import SimulationResult
 
 
 def _kpi_card(
@@ -93,7 +96,7 @@ def render_sparkline_kpi_row(
     render_markdown_template("kpi_grid.html", cards=cards)
 
 
-def render_simulator_projection_kpis(sim_res: dict[str, Any]) -> None:
+def render_simulator_projection_kpis(sim_res: SimulationResult | dict[str, Any]) -> None:
     """Render 4 dedicated Concept Simulator Projection KPI Cards (P25, P50, P75, P90)."""
     comp_cnt = int(sim_res.get("comparable_count") or 0)
     cards = [
@@ -123,7 +126,7 @@ def render_simulator_projection_kpis(sim_res: dict[str, Any]) -> None:
     render_markdown_template("kpi_grid.html", cards=cards)
 
 
-def render_simulator_cohort_banner(sim_res: dict[str, Any]) -> None:
+def render_simulator_cohort_banner(sim_res: SimulationResult | dict[str, Any]) -> None:
     """Render an Executive Bento cohort scope and survivorship-bias disclosure banner."""
     if not sim_res:
         return

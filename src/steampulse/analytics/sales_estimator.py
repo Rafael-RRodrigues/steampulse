@@ -267,6 +267,9 @@ class HybridSalesEstimator:
             rev_vals.append(float(reviews))
 
         n_anchors = len(X_rows)
+        base_mae: float | None = None
+        base_mape: float | None = None
+        base_rmsle: float | None = None
         if n_anchors > 0:
             y_true_arr = np.array(y_true_vals, dtype=float)
             heur_arr = np.array(heur_vals, dtype=float)
@@ -276,7 +279,6 @@ class HybridSalesEstimator:
         else:
             y_true_arr = np.empty(0, dtype=float)
             heur_arr = np.empty(0, dtype=float)
-            base_mae = base_mape = base_rmsle = None
 
         if n_anchors < MIN_CALIBRATION_ANCHORS:
             self._ml_model = None
@@ -470,7 +472,7 @@ class HybridSalesEstimator:
         results: list[dict[str, Any]] = []
         for g in prepared_games:
             reviews = max(int(g.get("total_reviews") or 0), 1)
-            heuristic_p50 = float(g["heuristic_owners_p50"])
+            base_heuristic_p50 = float(g["heuristic_owners_p50"])
             confirmed = g.get("confirmed_milestone_owners")
             milestone_headline = g.get("latest_milestone_title")
 
@@ -479,16 +481,20 @@ class HybridSalesEstimator:
                 pred_log_res = float(
                     np.clip(self._ml_model.predict(x)[0], -MAX_RESIDUAL_LOG, MAX_RESIDUAL_LOG)
                 )
-                blended_p50 = heuristic_p50 * math.exp(pred_log_res)
+                blended_p50 = base_heuristic_p50 * math.exp(pred_log_res)
                 method = "hybrid_residual_ml"
             else:
-                blended_p50 = heuristic_p50
+                blended_p50 = base_heuristic_p50
                 method = "dynamic_boxleiter"
 
             if confirmed is not None and int(confirmed) >= MIN_MILESTONE_OWNERS:
                 conf_val = float(confirmed)
                 # Anchor toward the official celebratory milestone when consistent with telemetry
-                if COHERENCE_MIN_RATIO * heuristic_p50 <= conf_val <= COHERENCE_MAX_RATIO * heuristic_p50:
+                if (
+                    COHERENCE_MIN_RATIO * base_heuristic_p50
+                    <= conf_val
+                    <= COHERENCE_MAX_RATIO * base_heuristic_p50
+                ):
                     blended_p50 = conf_val * 0.85 + blended_p50 * 0.15
                     method = "milestone_calibrated_ml"
 

@@ -11,3 +11,4 @@ data/*.duckdb.wal
 data/*.parquet
 _site/
 .coverage
+.mypy_cache/

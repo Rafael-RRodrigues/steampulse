@@ -22,7 +22,7 @@ from steampulse.dashboard.components import (
     render_saas_games_table,
     render_sparkline_kpi_row,
 )
-from steampulse.dashboard.state import DashboardContext, load_ccu_telemetry, run_view
+from steampulse.dashboard.state import DashboardContext, as_int, load_ccu_telemetry, run_view
 
 
 def deduplicate_milestone_feed(milestone_anns: pl.DataFrame) -> list[dict[str, Any]]:
@@ -98,7 +98,7 @@ def render(ctx: DashboardContext) -> None:
 
     ccu_snapshots_df, ccu_velocity_df = load_ccu_telemetry(str(ctx.db.db_path))
     if not ccu_velocity_df.is_empty():
-        max_snaps = int(ccu_velocity_df["snapshots_count"].max() or 1)
+        max_snaps = max(as_int(ccu_velocity_df["snapshots_count"].max(), 1), 1)
         col_vel, col_ccu_chart = st.columns([1.0, 1.35])
         with col_vel:
             render_ccu_velocity_card(ccu_velocity_df.to_dicts(), max_snapshots=max_snaps)

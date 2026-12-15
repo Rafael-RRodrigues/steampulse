@@ -44,7 +44,7 @@ def _json_safe(obj: Any) -> Any:
 def _seed_demo_catalog(db: SteamPulseDB) -> None:
     """Populate a representative sample catalog when exporting without a live DuckDB snapshot."""
     ref_year = current_year()
-    demo_games = [
+    demo_games: list[dict[str, Any]] = [
         {
             "app_id": 1245620,
             "name": "ELDEN RING",

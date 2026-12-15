@@ -12,7 +12,7 @@ from steampulse.dashboard.components import (
     render_saas_games_table,
     render_single_game_hero_card,
 )
-from steampulse.dashboard.state import DashboardContext, load_ccu_telemetry, run_view
+from steampulse.dashboard.state import DashboardContext, as_float, load_ccu_telemetry, run_view
 
 SORT_COLUMN_MAP: dict[str, tuple[str, bool]] = {
     "Top Seller Rank": ("top_seller_rank", False),
@@ -61,9 +61,9 @@ def _render_filter_summary_metrics(filtered_games: pl.DataFrame, total_catalog_c
     med_price_str = (
         "Free"
         if paid_filtered.is_empty()
-        else f"${float(paid_filtered['price_usd'].median() or 0.0):.2f}"
+        else f"${as_float(paid_filtered['price_usd'].median()):.2f}"
     )
-    avg_score = float(filtered_games["review_score_pct"].mean() or 0.0) if not filtered_games.is_empty() else 0.0
+    avg_score = as_float(filtered_games["review_score_pct"].mean()) if not filtered_games.is_empty() else 0.0
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric(

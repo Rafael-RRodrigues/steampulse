@@ -6,6 +6,7 @@ import contextvars
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 
 import polars as pl
 import streamlit as st
@@ -23,6 +24,24 @@ DonutSegments = tuple[
     list[tuple[str, int, str]],
     list[tuple[str, int, str]],
 ]
+
+
+def as_int(val: object, default: int = 0) -> int:
+    """Safely convert a Polars scalar or numeric value to int."""
+    if isinstance(val, bool) or val is None:
+        return default
+    if isinstance(val, int | float | Decimal):
+        return int(val)
+    return default
+
+
+def as_float(val: object, default: float = 0.0) -> float:
+    """Safely convert a Polars scalar or numeric value to float."""
+    if isinstance(val, bool) or val is None:
+        return default
+    if isinstance(val, int | float | Decimal):
+        return float(val)
+    return default
 
 
 @dataclass(frozen=True)
@@ -192,9 +211,9 @@ def build_dashboard_context(
     ).height
     total_ccu = int(games_df["current_ccu"].sum() or 0)
     total_owners = int(games_df["estimated_owners_p50"].sum() or 0)
-    median_paid_owners = int(paid_games_df["estimated_owners_p50"].median() or 0)
-    median_paid_price = float(paid_games_df["price_usd"].median() or 29.99)
-    avg_review_score = float(games_df["review_score_pct"].mean() or 80.0)
+    median_paid_owners = as_int(paid_games_df["estimated_owners_p50"].median(), 0)
+    median_paid_price = as_float(paid_games_df["price_usd"].median(), 29.99)
+    avg_review_score = as_float(games_df["review_score_pct"].mean(), 80.0)
     total_net_rev = float(paid_games_df["net_revenue_usd"].sum() or 0.0)
 
     trends_df = active_analyzer.analyze_tag_trends(

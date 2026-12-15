@@ -29,5 +29,8 @@ jobs:
       - name: Run Ruff linter
         run: ruff check src tests
 
+      - name: Run mypy type checker
+        run: mypy src
+
       - name: Run pytest suite
         run: pytest -v --cov=steampulse --cov-report=term-missing

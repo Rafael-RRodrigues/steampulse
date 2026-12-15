@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import plotly.express as px
 import plotly.graph_objects as go
@@ -10,6 +10,9 @@ import polars as pl
 import streamlit as st
 
 from steampulse.dashboard.components._common import format_compact
+
+if TYPE_CHECKING:
+    from steampulse.analytics.trend_analyzer import SimulationResult
 
 QUADRANT_COLORS: dict[str, str] = {
     "Blue Ocean (High Opportunity)": "#10B981",
@@ -342,7 +345,7 @@ def build_yearly_trajectory_chart(
     return apply_executive_plotly_theme(fig, height=430, show_legend_bottom=True)
 
 
-def build_simulator_projection_chart(sim_res: dict[str, Any]) -> go.Figure:
+def build_simulator_projection_chart(sim_res: SimulationResult | dict[str, Any]) -> go.Figure:
     """Build the Concept Simulator P25/P50/P75/P90 net revenue projection bar chart."""
     p_df = pl.DataFrame(
         {

@@ -45,11 +45,12 @@
   - [x] Replace fragile Streamlit internal DOM CSS hacks where native Streamlit APIs (`st.navigation`, `st.metric`, `st.dataframe` column config) suffice.
   - [x] Remove `steampulse commit-and-push` from `cli.py`.
 - [ ] **Phase 4 — Testing, Dependency Pinning & CI/CD (P1–P2)**
-  - [ ] Add a lockfile (`uv.lock`), pin compatible version ranges in `pyproject.toml`, and configure `[tool.mypy]`.
+  - [x] Pin compatible version ranges in `pyproject.toml`, add `mypy` to `[project.optional-dependencies].dev`, configure `[tool.mypy]`, resolve all `src/` type errors (PEP 561 `py.typed`), and enforce `mypy src` in `.github/workflows/ci.yml`.
+  - [ ] Generate and commit universal `uv.lock` lockfile via `uv lock` (requires online PyPI index access).
   - [x] Configure `[tool.ruff]`, resolve all 48 existing `ruff` findings, and enforce zero lint errors in CI.
   - [x] Expand `pytest` suite with mocked HTTP collector tests (`tests/test_collectors.py`), CLI `CliRunner` tests (`tests/test_cli.py`), and static exporter tests (`tests/test_static_exporter.py`).
   - [x] Add Streamlit `AppTest` smoke tests for dashboard pages (`tests/test_dashboard_pages.py` & `tests/test_dashboard_apptest.py`).
-  - [x] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `ruff` and `pytest` with coverage reporting on every push (`main`, `development`) and PR.
+  - [x] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `ruff`, `mypy`, and `pytest` with coverage reporting on every push (`main`, `development`) and PR.
 
 ---
 

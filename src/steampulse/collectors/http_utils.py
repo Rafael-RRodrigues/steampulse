@@ -125,5 +125,5 @@ def _compute_backoff_delay(attempt: int, base_backoff: float, max_backoff: float
     """Compute bounded exponential backoff with ±25% jitter."""
     if base_backoff <= 0.0:
         return 0.0
-    raw = min(max_backoff, base_backoff * (2**attempt))
-    return raw * random.uniform(0.75, 1.25)
+    raw = min(max_backoff, base_backoff * float(2**attempt))
+    return float(raw * random.uniform(0.75, 1.25))

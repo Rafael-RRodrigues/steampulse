@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import duckdb
@@ -469,7 +470,7 @@ class SteamPulseDB:
         return len(rows)
 
     def upsert_calibration_metrics(
-        self, metrics: dict[str, Any], *, metric_id: str | None = None
+        self, metrics: Mapping[str, Any], *, metric_id: str | None = None
     ) -> None:
         """Persist cross-validated calibration diagnostic metrics."""
         if not metrics:
@@ -507,12 +508,15 @@ class SteamPulseDB:
     def fetch_latest_calibration_metrics(self) -> dict[str, Any] | None:
         """Return the latest persisted calibration metrics record, if available."""
         with self.connect(read_only=True) as conn:
-            df = conn.sql(
-                "SELECT * FROM calibration_metrics ORDER BY updated_at DESC LIMIT 1"
-            ).pl()
+            df = cast(
+                pl.DataFrame,
+                conn.sql(
+                    "SELECT * FROM calibration_metrics ORDER BY updated_at DESC LIMIT 1"
+                ).pl(),
+            )
         if df.is_empty():
             return None
-        row = df.to_dicts()[0]
+        row: dict[str, Any] = df.to_dicts()[0]
         if isinstance(row.get("updated_at"), datetime):
             row["updated_at"] = row["updated_at"].strftime("%Y-%m-%d %H:%M UTC")
         return row
@@ -520,62 +524,70 @@ class SteamPulseDB:
     def fetch_collection_runs_df(self) -> pl.DataFrame:
         """Return historical collection run metadata ordered newest first."""
         with self.connect(read_only=True) as conn:
-            return conn.sql(
-                "SELECT * FROM collection_runs ORDER BY completed_at DESC"
-            ).pl()
+            return cast(
+                pl.DataFrame,
+                conn.sql("SELECT * FROM collection_runs ORDER BY completed_at DESC").pl(),
+            )
 
     def fetch_games_df(self) -> pl.DataFrame:
         """Return all games ordered by Top Seller rank and review count."""
         with self.connect(read_only=True) as conn:
-            return conn.sql(
-                "SELECT * FROM games ORDER BY COALESCE(top_seller_rank, 9999) ASC, total_reviews DESC"
-            ).pl()
+            return cast(
+                pl.DataFrame,
+                conn.sql(
+                    "SELECT * FROM games ORDER BY COALESCE(top_seller_rank, 9999) ASC, total_reviews DESC"
+                ).pl(),
+            )
 
     def fetch_tags_df(self) -> pl.DataFrame:
         """Return all game-tag associations as a Polars DataFrame."""
         with self.connect(read_only=True) as conn:
-            return conn.sql("SELECT * FROM game_tags").pl()
+            return cast(pl.DataFrame, conn.sql("SELECT * FROM game_tags").pl())
 
     def fetch_announcements_df(self) -> pl.DataFrame:
         """Return all developer announcements as a Polars DataFrame."""
         with self.connect(read_only=True) as conn:
-            return conn.sql(
-                "SELECT * FROM dev_announcements ORDER BY published_at DESC"
-            ).pl()
+            return cast(
+                pl.DataFrame,
+                conn.sql("SELECT * FROM dev_announcements ORDER BY published_at DESC").pl(),
+            )
 
     def fetch_enriched_games_df(self) -> pl.DataFrame:
         """Return games joined with their sales/revenue estimates and aggregated tags."""
         with self.connect(read_only=True) as conn:
-            return conn.sql(
-                """
-                WITH tag_agg AS (
+            return cast(
+                pl.DataFrame,
+                conn.sql(
+                    """
+                    WITH tag_agg AS (
+                        SELECT
+                            app_id,
+                            STRING_AGG(tag, ', ' ORDER BY votes DESC) AS top_tags
+                        FROM game_tags
+                        GROUP BY app_id
+                    )
                     SELECT
-                        app_id,
-                        STRING_AGG(tag, ', ' ORDER BY votes DESC) AS top_tags
-                    FROM game_tags
-                    GROUP BY app_id
-                )
-                SELECT
-                    g.*,
-                    COALESCE(t.top_tags, g.genres) AS top_tags,
-                    s.estimated_owners_p10,
-                    s.estimated_owners_p50,
-                    s.estimated_owners_p90,
-                    s.effective_multiplier,
-                    s.gross_revenue_usd,
-                    s.net_revenue_usd,
-                    s.confirmed_milestone_owners,
-                    s.milestone_headline,
-                    COALESCE(s.dev_update_count, 0) AS dev_update_count,
-                    COALESCE(s.dev_activity_score, 0.0) AS dev_activity_score,
-                    COALESCE(s.estimation_method, 'pending') AS estimation_method
-                FROM games g
-                LEFT JOIN tag_agg t ON g.app_id = t.app_id
-                LEFT JOIN sales_estimates s ON g.app_id = s.app_id
-                ORDER BY COALESCE(g.top_seller_rank, 9999) ASC,
-                         COALESCE(s.estimated_owners_p50, g.total_reviews * 30) DESC
-                """
-            ).pl()
+                        g.*,
+                        COALESCE(t.top_tags, g.genres) AS top_tags,
+                        s.estimated_owners_p10,
+                        s.estimated_owners_p50,
+                        s.estimated_owners_p90,
+                        s.effective_multiplier,
+                        s.gross_revenue_usd,
+                        s.net_revenue_usd,
+                        s.confirmed_milestone_owners,
+                        s.milestone_headline,
+                        COALESCE(s.dev_update_count, 0) AS dev_update_count,
+                        COALESCE(s.dev_activity_score, 0.0) AS dev_activity_score,
+                        COALESCE(s.estimation_method, 'pending') AS estimation_method
+                    FROM games g
+                    LEFT JOIN tag_agg t ON g.app_id = t.app_id
+                    LEFT JOIN sales_estimates s ON g.app_id = s.app_id
+                    ORDER BY COALESCE(g.top_seller_rank, 9999) ASC,
+                             COALESCE(s.estimated_owners_p50, g.total_reviews * 30) DESC
+                    """
+                ).pl(),
+            )
 
     def insert_ccu_snapshots(
         self, snapshots: list[tuple[int, datetime, int]]
@@ -633,7 +645,7 @@ class SteamPulseDB:
             ORDER BY c.captured_at ASC, c.app_id ASC
         """
         with self.connect(read_only=True) as conn:
-            return conn.sql(query, params=params).pl()
+            return cast(pl.DataFrame, conn.sql(query, params=params).pl())
 
     def fetch_ccu_velocity_df(
         self,
@@ -756,5 +768,5 @@ class SteamPulseDB:
                      b.latest_ccu DESC
         """
         with self.connect(read_only=True) as conn:
-            return conn.sql(query, params=params).pl()
+            return cast(pl.DataFrame, conn.sql(query, params=params).pl())
 
