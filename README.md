@@ -94,3 +94,27 @@ steampulse simulate --tags "Action,RPG,Co-op" --price 24.99 --score 88 --updates
 ```bash
 steampulse dashboard
 ```
+
+---
+
+## 🛠️ Engineering Review & Software Engineering Roadmap
+
+> Full technical audit, architecture diagram, and sprint plan: [**`docs/ENGINEERING_REVIEW_AND_PLAN.md`**](docs/ENGINEERING_REVIEW_AND_PLAN.md)
+
+### Key Findings (Codebase Audit)
+
+- **Silent UI Bug:** Concept Simulator reads `sim_res.get("top_comparables")` (`dashboard/app.py:855`) instead of `"top_comparable_games"` (`trend_analyzer.py:537`), hiding the comparable releases table.
+- **Data Safety & Concurrency:** `CollectionPipeline.collect_top_sellers()` wipes all tables via `reset_catalog()` across non-atomic DuckDB connections, erasing custom-tracked AppIDs; Streamlit reads are uncached on every interaction.
+- **Financial & Calendar Accuracy:** Hardcoded `2025`/`2026` dates across modules; Valve platform cut uses flat thresholds instead of marginal tiers (30% ≤ \$10M, 25% \$10M–\$50M, 20% > \$50M); DLC detection uses title substrings instead of persisted store `is_dlc`.
+- **ML & Statistical Rigor:** `HybridSalesEstimator` fits `RandomForestRegressor` in-sample on heuristic targets (target circularity) with no cross-validation; Concept Simulator inherits top-seller survivorship bias.
+- **Collector Resilience:** Zero structured logging, no HTTP retry/backoff for `429`/`5xx`, 7 blind `except Exception` swallows, SteamSpy burst rate above 1 req/s, and regex HTML parsing.
+- **Maintainability & QA:** Monolithic UI modules (`components.py` at 1,807 LOC, `app.py` at 869 LOC), 48 `ruff` findings, unpinned dependencies, 4 tests covering ~5.3k LOC, and no GitHub Actions CI.
+
+### Phased Engineering Plan
+
+- [ ] **Phase 0 — Critical Bugs & Data Safety (P0):** Fix simulator key mismatch, replace `reset_catalog()` with atomic run-based upserts, remove hardcoded years, implement marginal Valve tiers, and persist `is_dlc`.
+- [ ] **Phase 1 — Collector Resilience & Observability (P1):** Add structured logging, HTTP retries/backoff + SteamSpy token-bucket rate limiter, real HTML parser (`selectolax`/`bs4`), and Pydantic response validation.
+- [ ] **Phase 2 — ML Calibration & Analytics Depth (P1):** Switch to cross-validated residual calibration on verified milestones, address simulator survivorship bias, cache Streamlit DuckDB reads, and surface `ccu_snapshots` & `analyze_yearly_trends()`.
+- [ ] **Phase 3 — UI Modularization (P2):** Split `components.py` into external CSS + focused component modules (`cards`, `tables`, `charts`) and split `app.py` into per-page modules; clean up `commit-and-push`.
+- [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + `uv.lock`, configure `ruff` + `mypy` (fix 48 lint findings), expand `pytest` with `respx`/`CliRunner`/`AppTest`, and add `.github/workflows/ci.yml`.
+
