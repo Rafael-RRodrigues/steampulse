@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import duckdb
 import polars as pl
 
-from steampulse.config import DEFAULT_DB_PATH
+from steampulse.config import DEFAULT_DB_PATH, current_year
 
 
 class SteamPulseDB:
@@ -40,6 +41,7 @@ class SteamPulseDB:
                     price_usd DOUBLE DEFAULT 0.0,
                     discount_pct INTEGER DEFAULT 0,
                     is_free BOOLEAN DEFAULT FALSE,
+                    is_dlc BOOLEAN DEFAULT FALSE,
                     positive_reviews INTEGER DEFAULT 0,
                     negative_reviews INTEGER DEFAULT 0,
                     total_reviews INTEGER DEFAULT 0,
@@ -51,6 +53,8 @@ class SteamPulseDB:
                     platforms VARCHAR DEFAULT 'Windows',
                     genres VARCHAR DEFAULT '',
                     data_source VARCHAR DEFAULT 'steam_top_sellers',
+                    last_seen_run_id VARCHAR,
+                    in_latest_top_sellers BOOLEAN DEFAULT FALSE,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
 
@@ -96,28 +100,53 @@ class SteamPulseDB:
                     estimation_method VARCHAR NOT NULL,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS collection_runs (
+                    run_id VARCHAR PRIMARY KEY,
+                    started_at TIMESTAMP NOT NULL,
+                    completed_at TIMESTAMP NOT NULL,
+                    scope VARCHAR NOT NULL,
+                    games_count INTEGER DEFAULT 0,
+                    status VARCHAR NOT NULL
+                );
                 """
             )
-            # Ensure milestone_headline column exists if migrating an older DB file
+            # Ensure newer columns exist when migrating an older DB file
             conn.execute(
                 "ALTER TABLE sales_estimates ADD COLUMN IF NOT EXISTS milestone_headline VARCHAR;"
             )
+            conn.execute(
+                "ALTER TABLE games ADD COLUMN IF NOT EXISTS is_dlc BOOLEAN DEFAULT FALSE;"
+            )
+            conn.execute(
+                "ALTER TABLE games ADD COLUMN IF NOT EXISTS last_seen_run_id VARCHAR;"
+            )
+            conn.execute(
+                "ALTER TABLE games ADD COLUMN IF NOT EXISTS in_latest_top_sellers BOOLEAN DEFAULT FALSE;"
+            )
 
     def reset_catalog(self) -> None:
-        """Clear existing records prior to a fresh full-catalog collection."""
+        """Explicitly clear catalog tables when a caller requests a clean wipe."""
         with self.connect() as conn:
-            conn.execute("DELETE FROM sales_estimates;")
-            conn.execute("DELETE FROM dev_announcements;")
-            conn.execute("DELETE FROM game_tags;")
-            conn.execute("DELETE FROM games;")
+            conn.execute("BEGIN TRANSACTION;")
+            try:
+                conn.execute("DELETE FROM sales_estimates;")
+                conn.execute("DELETE FROM dev_announcements;")
+                conn.execute("DELETE FROM game_tags;")
+                conn.execute("DELETE FROM games;")
+                conn.execute("COMMIT;")
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
 
-    def upsert_games(self, games: list[dict[str, Any]]) -> int:
-        """Insert or update game metadata records and record a CCU snapshot."""
-        if not games:
-            return 0
-
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        rows = []
+    @staticmethod
+    def _build_game_rows(
+        games: list[dict[str, Any]],
+        now: datetime,
+        run_id: str | None = None,
+    ) -> list[tuple[Any, ...]]:
+        default_yr = current_year()
+        rows: list[tuple[Any, ...]] = []
         for g in games:
             pos = int(g.get("positive_reviews", 0) or 0)
             neg = int(g.get("negative_reviews", 0) or 0)
@@ -128,18 +157,21 @@ class SteamPulseDB:
                 else (round((pos / tot) * 100.0, 2) if tot > 0 else 0.0)
             )
             rank_val = g.get("top_seller_rank")
+            rank_int = int(rank_val) if rank_val is not None else None
+            in_top = bool(g.get("in_latest_top_sellers", rank_int is not None))
             rows.append(
                 (
                     int(g["app_id"]),
                     str(g["name"]),
-                    int(rank_val) if rank_val is not None else None,
+                    rank_int,
                     str(g.get("developer") or "Unknown"),
                     str(g.get("publisher") or "Unknown"),
                     str(g.get("release_date") or "Unknown"),
-                    int(g.get("release_year") or 2025),
+                    int(g.get("release_year") or default_yr),
                     float(g.get("price_usd") or 0.0),
                     int(g.get("discount_pct") or 0),
                     bool(g.get("is_free", False)),
+                    bool(g.get("is_dlc", False)),
                     pos,
                     neg,
                     tot,
@@ -151,36 +183,16 @@ class SteamPulseDB:
                     str(g.get("platforms") or "Windows"),
                     str(g.get("genres") or ""),
                     str(g.get("data_source") or "steam_top_sellers"),
+                    run_id or g.get("last_seen_run_id"),
+                    in_top,
                     now,
                 )
             )
+        return rows
 
-        with self.connect() as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO games (
-                    app_id, name, top_seller_rank, developer, publisher,
-                    release_date, release_year, price_usd, discount_pct, is_free,
-                    positive_reviews, negative_reviews, total_reviews, review_score_pct,
-                    current_ccu, peak_ccu, average_playtime_forever, median_playtime_forever,
-                    platforms, genres, data_source, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
-            snapshots = [(r[0], now, r[14]) for r in rows if r[14] >= 0]
-            if snapshots:
-                conn.executemany(
-                    "INSERT OR REPLACE INTO ccu_snapshots (app_id, captured_at, ccu) VALUES (?, ?, ?)",
-                    snapshots,
-                )
-        return len(rows)
-
-    def upsert_tags(self, tag_records: list[dict[str, Any]]) -> int:
-        """Insert or replace tag associations for games."""
-        if not tag_records:
-            return 0
-        rows = [
+    @staticmethod
+    def _build_tag_rows(tag_records: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+        return [
             (
                 int(r["app_id"]),
                 str(r["tag"]).strip(),
@@ -190,21 +202,10 @@ class SteamPulseDB:
             for r in tag_records
             if str(r.get("tag", "")).strip()
         ]
-        with self.connect() as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO game_tags (app_id, tag, votes, tag_share)
-                VALUES (?, ?, ?, ?)
-                """,
-                rows,
-            )
-        return len(rows)
 
-    def upsert_announcements(self, announcements: list[dict[str, Any]]) -> int:
-        """Insert or replace developer announcements and extracted sales milestones."""
-        if not announcements:
-            return 0
-        rows = [
+    @staticmethod
+    def _build_announcement_rows(announcements: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+        return [
             (
                 str(a["gid"]),
                 int(a["app_id"]),
@@ -218,24 +219,12 @@ class SteamPulseDB:
             )
             for a in announcements
         ]
-        with self.connect() as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO dev_announcements (
-                    gid, app_id, title, contents, published_at, feedlabel,
-                    announcement_type, extracted_sales_milestone, extracted_milestone_kind
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
-        return len(rows)
 
-    def upsert_sales_estimates(self, estimates: list[dict[str, Any]]) -> int:
-        """Persist calculated owner and revenue estimates."""
-        if not estimates:
-            return 0
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        rows = [
+    @staticmethod
+    def _build_estimate_rows(
+        estimates: list[dict[str, Any]], now: datetime
+    ) -> list[tuple[Any, ...]]:
+        return [
             (
                 int(e["app_id"]),
                 int(e["estimated_owners_p10"]),
@@ -253,6 +242,180 @@ class SteamPulseDB:
             )
             for e in estimates
         ]
+
+    def sync_catalog_snapshot(
+        self,
+        games: list[dict[str, Any]],
+        tag_records: list[dict[str, Any]],
+        announcements: list[dict[str, Any]],
+        *,
+        scope: str = "top_sellers",
+        clear_previous_ranks: bool = True,
+        run_id: str | None = None,
+        started_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        """
+        Atomically persist a catalog collection snapshot without deleting custom-tracked apps.
+        Clears stale top_seller_rank flags on older rows, upserts new games/tags/announcements/CCU,
+        and logs the run in `collection_runs` inside a single DuckDB transaction.
+        """
+        now = datetime.now(UTC).replace(tzinfo=None)
+        eff_run_id = run_id or uuid4().hex[:12]
+        eff_started = started_at or now
+
+        game_rows = self._build_game_rows(games, now=now, run_id=eff_run_id)
+        tag_rows = self._build_tag_rows(tag_records)
+        ann_rows = self._build_announcement_rows(announcements)
+        synced_app_ids = sorted({r[0] for r in game_rows})
+
+        with self.connect() as conn:
+            conn.execute("BEGIN TRANSACTION;")
+            try:
+                if clear_previous_ranks:
+                    conn.execute(
+                        "UPDATE games SET top_seller_rank = NULL, in_latest_top_sellers = FALSE;"
+                    )
+
+                if game_rows:
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO games (
+                            app_id, name, top_seller_rank, developer, publisher,
+                            release_date, release_year, price_usd, discount_pct, is_free, is_dlc,
+                            positive_reviews, negative_reviews, total_reviews, review_score_pct,
+                            current_ccu, peak_ccu, average_playtime_forever, median_playtime_forever,
+                            platforms, genres, data_source, last_seen_run_id,
+                            in_latest_top_sellers, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        game_rows,
+                    )
+                    snapshots = [(r[0], now, r[15]) for r in game_rows if r[15] >= 0]
+                    if snapshots:
+                        conn.executemany(
+                            "INSERT OR REPLACE INTO ccu_snapshots (app_id, captured_at, ccu) VALUES (?, ?, ?)",
+                            snapshots,
+                        )
+
+                if synced_app_ids and tag_rows:
+                    placeholders = ", ".join(["?"] * len(synced_app_ids))
+                    conn.execute(
+                        f"DELETE FROM game_tags WHERE app_id IN ({placeholders});",
+                        synced_app_ids,
+                    )
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO game_tags (app_id, tag, votes, tag_share)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        tag_rows,
+                    )
+
+                if ann_rows:
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO dev_announcements (
+                            gid, app_id, title, contents, published_at, feedlabel,
+                            announcement_type, extracted_sales_milestone, extracted_milestone_kind
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        ann_rows,
+                    )
+
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO collection_runs (
+                        run_id, started_at, completed_at, scope, games_count, status
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [eff_run_id, eff_started, now, scope, len(game_rows), "completed"],
+                )
+                conn.execute("COMMIT;")
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+
+        return {
+            "run_id": eff_run_id,
+            "games_stored": len(game_rows),
+            "tags_stored": len(tag_rows),
+            "announcements_stored": len(ann_rows),
+        }
+
+    def upsert_games(self, games: list[dict[str, Any]]) -> int:
+        """Insert or update game metadata records and record a CCU snapshot."""
+        if not games:
+            return 0
+
+        now = datetime.now(UTC).replace(tzinfo=None)
+        rows = self._build_game_rows(games, now=now)
+
+        with self.connect() as conn:
+            conn.execute("BEGIN TRANSACTION;")
+            try:
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO games (
+                        app_id, name, top_seller_rank, developer, publisher,
+                        release_date, release_year, price_usd, discount_pct, is_free, is_dlc,
+                        positive_reviews, negative_reviews, total_reviews, review_score_pct,
+                        current_ccu, peak_ccu, average_playtime_forever, median_playtime_forever,
+                        platforms, genres, data_source, last_seen_run_id,
+                        in_latest_top_sellers, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+                snapshots = [(r[0], now, r[15]) for r in rows if r[15] >= 0]
+                if snapshots:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO ccu_snapshots (app_id, captured_at, ccu) VALUES (?, ?, ?)",
+                        snapshots,
+                    )
+                conn.execute("COMMIT;")
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+        return len(rows)
+
+    def upsert_tags(self, tag_records: list[dict[str, Any]]) -> int:
+        """Insert or replace tag associations for games."""
+        if not tag_records:
+            return 0
+        rows = self._build_tag_rows(tag_records)
+        with self.connect() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO game_tags (app_id, tag, votes, tag_share)
+                VALUES (?, ?, ?, ?)
+                """,
+                rows,
+            )
+        return len(rows)
+
+    def upsert_announcements(self, announcements: list[dict[str, Any]]) -> int:
+        """Insert or replace developer announcements and extracted sales milestones."""
+        if not announcements:
+            return 0
+        rows = self._build_announcement_rows(announcements)
+        with self.connect() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO dev_announcements (
+                    gid, app_id, title, contents, published_at, feedlabel,
+                    announcement_type, extracted_sales_milestone, extracted_milestone_kind
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+        return len(rows)
+
+    def upsert_sales_estimates(self, estimates: list[dict[str, Any]]) -> int:
+        """Persist calculated owner and revenue estimates."""
+        if not estimates:
+            return 0
+        now = datetime.now(UTC).replace(tzinfo=None)
+        rows = self._build_estimate_rows(estimates, now=now)
         with self.connect() as conn:
             conn.executemany(
                 """
@@ -267,6 +430,13 @@ class SteamPulseDB:
                 rows,
             )
         return len(rows)
+
+    def fetch_collection_runs_df(self) -> pl.DataFrame:
+        """Return historical collection run metadata ordered newest first."""
+        with self.connect(read_only=True) as conn:
+            return conn.sql(
+                "SELECT * FROM collection_runs ORDER BY completed_at DESC"
+            ).pl()
 
     def fetch_games_df(self) -> pl.DataFrame:
         """Return all games ordered by Top Seller rank and review count."""

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -18,7 +19,10 @@ from steampulse.config import (
     STEAM_REVIEW_HISTOGRAM_URL,
     STEAM_SEARCH_RESULTS_URL,
     STEAM_STORE_APPDETAILS_URL,
+    current_year,
 )
+
+logger = logging.getLogger(__name__)
 
 _APPID_RE = re.compile(r'data-ds-appid="(\d+)')
 _TAGIDS_RE = re.compile(r'data-ds-tagids="(\[[0-9,\s]+\])"')
@@ -35,12 +39,12 @@ _YEAR_RE = re.compile(r"\b(19\d\d|20\d\d)\b")
 _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 
 
-def _extract_year(date_str: str, default_year: int = 2026) -> int:
+def _extract_year(date_str: str, default_year: int | None = None) -> int:
     """Extract a 4-digit release year from a Steam release date string."""
     match = _YEAR_RE.search(date_str or "")
     if match:
         return int(match.group(1))
-    return default_year
+    return default_year if default_year is not None else current_year()
 
 
 class SteamAPIClient:
@@ -63,7 +67,8 @@ class SteamAPIClient:
             resp.raise_for_status()
             data = resp.json()
             return {int(item["tagid"]): str(item["name"]) for item in data if "tagid" in item}
-        except Exception:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("Failed to fetch Steam popular tag map: %s", exc)
             return {}
 
     async def fetch_top_sellers(
@@ -113,8 +118,11 @@ class SteamAPIClient:
                 name = html.unescape(title_m.group(1).strip()) if title_m else f"App {app_id}"
 
                 rel_m = _RELEASED_RE.search(block)
-                release_date = html.unescape(rel_m.group(1).strip()) if rel_m else "2026"
-                release_year = _extract_year(release_date, default_year=2026)
+                default_yr = current_year()
+                release_date = (
+                    html.unescape(rel_m.group(1).strip()) if rel_m else str(default_yr)
+                )
+                release_year = _extract_year(release_date, default_year=default_yr)
 
                 price_m = _PRICE_FINAL_RE.search(block)
                 price_cents = int(price_m.group(1)) if price_m else 0
@@ -127,7 +135,7 @@ class SteamAPIClient:
                 if rev_m:
                     score_pct = float(rev_m.group(1))
                     tot_reviews = int(rev_m.group(2).replace(",", ""))
-                    pos_reviews = int(round(tot_reviews * (score_pct / 100.0)))
+                    pos_reviews = round(tot_reviews * (score_pct / 100.0))
                     neg_reviews = max(0, tot_reviews - pos_reviews)
                 else:
                     score_pct = 0.0
@@ -154,8 +162,8 @@ class SteamAPIClient:
                             tname = tag_map.get(int(tid))
                             if tname and tname not in tag_names:
                                 tag_names.append(tname)
-                    except Exception:
-                        pass
+                    except (ValueError, TypeError) as exc:
+                        logger.debug("Skipping malformed tag IDs for app_id=%s: %s", app_id, exc)
 
                 # Identify Free-to-Play titles accurately even if a paid Prime/Upgrade package exists
                 is_free = price_cents == 0 or ("Free to Play" in tag_names[:5])
@@ -220,7 +228,8 @@ class SteamAPIClient:
                 "total_reviews": tot,
                 "review_score_pct": score,
             }
-        except Exception:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("Failed to fetch review histogram for app_id=%s: %s", app_id, exc)
             return {}
 
     async def fetch_current_ccu(self, client: httpx.AsyncClient, app_id: int) -> int:
@@ -234,7 +243,8 @@ class SteamAPIClient:
             resp.raise_for_status()
             data = resp.json().get("response", {})
             return int(data.get("player_count") or 0)
-        except Exception:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("Failed to fetch current CCU for app_id=%s: %s", app_id, exc)
             return 0
 
     async def fetch_dev_announcements(
@@ -295,9 +305,9 @@ class SteamAPIClient:
 
                 ts = int(item.get("date") or 0)
                 dt = (
-                    datetime.fromtimestamp(ts, tz=timezone.utc).replace(tzinfo=None)
+                    datetime.fromtimestamp(ts, tz=UTC).replace(tzinfo=None)
                     if ts > 0
-                    else datetime.now(timezone.utc).replace(tzinfo=None)
+                    else datetime.now(UTC).replace(tzinfo=None)
                 )
                 raw = {
                     "gid": str(item.get("gid") or f"{app_id}_{ts}"),
@@ -323,7 +333,8 @@ class SteamAPIClient:
                     combined.append(reg)
 
             return combined
-        except Exception:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("Failed to fetch dev announcements for app_id=%s: %s", app_id, exc)
             return []
 
     async def fetch_app_store_details(
@@ -352,7 +363,8 @@ class SteamAPIClient:
             price_overview = data.get("price_overview") or {}
             price_usd = round(int(price_overview.get("final", 0)) / 100.0, 2)
             discount_pct = int(price_overview.get("discount_percent", 0))
-            rel_date = str((data.get("release_date") or {}).get("date") or "2026")
+            default_yr = current_year()
+            rel_date = str((data.get("release_date") or {}).get("date") or default_yr)
             is_free = bool(data.get("is_free", False))
             return {
                 "name": str(data.get("name") or f"App {app_id}"),
@@ -364,7 +376,8 @@ class SteamAPIClient:
                 "discount_pct": discount_pct,
                 "is_free": is_free,
                 "release_date": rel_date,
-                "release_year": _extract_year(rel_date, 2026),
+                "release_year": _extract_year(rel_date, default_yr),
             }
-        except Exception:
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("Failed to fetch app store details for app_id=%s: %s", app_id, exc)
             return {}

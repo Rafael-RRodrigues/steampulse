@@ -138,11 +138,11 @@ def _parse_numeric_magnitude(number_str: str, unit_str: str | None) -> int | Non
             return None
 
     if unit in ("million", "m"):
-        result = int(round(base_val * 1_000_000))
+        result = round(base_val * 1_000_000)
     elif unit in ("thousand", "k"):
-        result = int(round(base_val * 1_000))
+        result = round(base_val * 1_000)
     else:
-        result = int(round(base_val))
+        result = round(base_val)
 
     if result < 50_000 or result > 250_000_000:
         return None
