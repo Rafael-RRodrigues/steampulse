@@ -43,7 +43,7 @@
   - [ ] Split `dashboard/components.py` (1,807 LOC) into external `assets/theme.css`, `charts.py`, `cards.py`, and `tables.py`.
   - [ ] Split `dashboard/app.py` (869 LOC) into per-page modules (`pages/overview.py`, `milestones.py`, `catalog.py`, `radar.py`, `simulator.py`).
   - [ ] Replace fragile Streamlit internal DOM CSS hacks where native Streamlit APIs (`st.navigation`, `st.metric`, `st.dataframe` column config) suffice.
-  - [ ] Review or deprecate `steampulse commit-and-push` (or fix its hardcoded `git add` scope and remove timestamp spoofing).
+  - [x] Remove `steampulse commit-and-push` from `cli.py`.
 - [ ] **Phase 4 — Testing, Dependency Pinning & CI/CD (P1–P2)**
   - [ ] Add a lockfile (`uv.lock`), pin compatible version ranges in `pyproject.toml`, and configure `[tool.mypy]`.
   - [x] Configure `[tool.ruff]`, resolve all 48 existing `ruff` findings, and enforce zero lint errors in CI.

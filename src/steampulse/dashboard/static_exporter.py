@@ -1138,7 +1138,7 @@ def _render_static_html(payload_json: str) -> str:
       }}
 
       function sparklineSvg(vals, stroke, fill) {{
-        if (!vals || vals.length < 2) vals = [12, 24, 19, 34, 42, 58];
+        if (!vals || vals.length < 2) return "";
         const min = Math.min(...vals), max = Math.max(...vals), span = (max - min) || 1;
         const w = 96, h = 36;
         const pts = vals.map((v, i) => `${{((i / (vals.length - 1)) * w).toFixed(1)}},${{(h - 4 - ((v - min) / span) * (h - 8)).toFixed(1)}}`);
@@ -1300,11 +1300,12 @@ def _render_static_html(payload_json: str) -> str:
         const sparkRev = paidGames.slice(0, 8).map(g => Number(g.net_revenue_usd || 0)).reverse();
         const sparkOwn = GAMES.slice(0, 8).map(g => Number(g.estimated_owners_p50 || 0)).reverse();
         const sparkCcu = GAMES.slice(0, 8).map(g => Number(g.current_ccu || 0)).reverse();
+        const sparkMs = milestoneAnns.slice(0, 8).map(m => Number(m.extracted_sales_milestone || 0)).reverse();
         document.getElementById("overview-kpis").innerHTML = `
           <div class="card"><div class="kpi-label">Catalog Net Studio Revenue</div><div class="kpi-row"><div><div class="kpi-value" style="color:#059669;">${{fmtCompact(totalNetRev, "$")}}</div><div class="kpi-sub">${{paidGames.length}} paid • ${{GAMES.length - paidGames.length}} F2P</div></div>${{sparklineSvg(sparkRev, "#10B981", "rgba(16,185,129,0.12)")}}</div></div>
           <div class="card"><div class="kpi-label">Estimated Cumulative Owners</div><div class="kpi-row"><div><div class="kpi-value">${{fmtCompact(totalOwners)}}</div><div class="kpi-sub">Hybrid Boxleiter + ML P50</div></div>${{sparklineSvg(sparkOwn, "#2563EB", "rgba(37,99,235,0.12)")}}</div></div>
           <div class="card"><div class="kpi-label">Concurrent Players (Live CCU)</div><div class="kpi-row"><div><div class="kpi-value" style="color:#2563EB;">${{fmtCompact(totalCcu)}}</div><div class="kpi-sub">ISteamUserStats telemetry</div></div>${{sparklineSvg(sparkCcu, "#8B5CF6", "rgba(139,92,246,0.12)")}}</div></div>
-          <div class="card"><div class="kpi-label">Verified Ground-Truth Anchors</div><div class="kpi-row"><div><div class="kpi-value">${{verifiedGamesCount}}</div><div class="kpi-sub">${{ANNS.length}} announcements scanned</div></div>${{sparklineSvg([2,4,5,7,9,verifiedGamesCount || 1], "#F59E0B", "rgba(245,158,11,0.12)")}}</div></div>
+          <div class="card"><div class="kpi-label">Verified Ground-Truth Anchors</div><div class="kpi-row"><div><div class="kpi-value">${{verifiedGamesCount}}</div><div class="kpi-sub">${{ANNS.length}} announcements scanned</div></div>${{sparklineSvg(sparkMs, "#F59E0B", "rgba(245,158,11,0.12)")}}</div></div>
         `;
 
         const sortedPaidOwn = paidGames.map(g => Number(g.estimated_owners_p50 || 0)).sort((a,b) => a-b);

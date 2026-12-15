@@ -123,6 +123,6 @@ GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github
 - [x] **Phase 0 — Critical Bugs & Data Safety (P0):** Fix simulator key mismatch, replace `reset_catalog()` with atomic run-based upserts, remove hardcoded years, implement marginal Valve tiers, and persist `is_dlc`.
 - [ ] **Phase 1 — Collector Resilience & Observability (P1):** Add structured logging, HTTP retries/backoff + SteamSpy token-bucket rate limiter, real HTML parser (`selectolax`/`bs4`), and Pydantic response validation.
 - [ ] **Phase 2 — ML Calibration & Analytics Depth (P1):** Switch to cross-validated residual calibration on verified milestones, address simulator survivorship bias, ~~cache Streamlit DuckDB reads~~ *(done)*, and surface `ccu_snapshots` & `analyze_yearly_trends()`.
-- [ ] **Phase 3 — UI Modularization (P2):** Split `components.py` into external CSS + focused component modules (`cards`, `tables`, `charts`) and split `app.py` into per-page modules; clean up `commit-and-push`.
+- [ ] **Phase 3 — UI Modularization (P2):** Split `components.py` into external CSS + focused component modules (`cards`, `tables`, `charts`) and split `app.py` into per-page modules; ~~clean up `commit-and-push`~~ *(removed)*.
 - [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + `uv.lock`, ~~configure `ruff` (48 findings fixed) & add `.github/workflows/ci.yml`~~ *(done)*, add `mypy`, and expand `pytest` with `respx`/`CliRunner`/`AppTest`.
 
