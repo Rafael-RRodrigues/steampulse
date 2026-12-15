@@ -6,6 +6,8 @@ import streamlit as st
 
 from steampulse.dashboard.components._common import (
     ASSETS_DIR,
+    LOGO_ICON_PATH,
+    LOGO_PATH,
     TEMPLATES_DIR,
     THEME_CSS_PATH,
     _clean_html,
@@ -43,6 +45,7 @@ from steampulse.dashboard.components.charts import (
     build_synergy_chart,
     build_top_subgenres_chart,
     build_yearly_trajectory_chart,
+    render_plotly_card,
 )
 from steampulse.dashboard.components.tables import (
     render_milestone_feed_list,
@@ -52,6 +55,8 @@ from steampulse.dashboard.components.tables import (
 
 __all__ = [
     "ASSETS_DIR",
+    "LOGO_ICON_PATH",
+    "LOGO_PATH",
     "QUADRANT_COLORS",
     "TEMPLATES_DIR",
     "THEME_CSS_PATH",
@@ -81,6 +86,7 @@ __all__ = [
     "render_dark_cohort_card",
     "render_milestone_feed_list",
     "render_milestone_spotlight_grid",
+    "render_plotly_card",
     "render_saas_games_table",
     "render_simulator_cohort_banner",
     "render_simulator_projection_kpis",

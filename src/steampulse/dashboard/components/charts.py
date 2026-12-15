@@ -7,6 +7,7 @@ from typing import Any
 import plotly.express as px
 import plotly.graph_objects as go
 import polars as pl
+import streamlit as st
 
 from steampulse.dashboard.components._common import format_compact
 
@@ -380,3 +381,13 @@ def build_simulator_projection_chart(sim_res: dict[str, Any]) -> go.Figure:
     fig.update_xaxes(tickangle=0, title_text="")
     fig.update_layout(showlegend=False)
     return apply_executive_plotly_theme(fig, height=380, show_legend_bottom=True)
+
+
+def render_plotly_card(
+    fig: go.Figure,
+    *,
+    config: dict[str, Any] | None = None,
+) -> None:
+    """Render a Plotly figure inside a native bordered Streamlit card container."""
+    with st.container(border=True):
+        st.plotly_chart(fig, use_container_width=True, config=config)

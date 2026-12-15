@@ -15,6 +15,8 @@ DASHBOARD_DIR = Path(__file__).resolve().parents[1]
 ASSETS_DIR = DASHBOARD_DIR / "assets"
 TEMPLATES_DIR = DASHBOARD_DIR / "templates"
 THEME_CSS_PATH = ASSETS_DIR / "theme.css"
+LOGO_PATH = ASSETS_DIR / "logo.svg"
+LOGO_ICON_PATH = ASSETS_DIR / "logo_icon.svg"
 
 
 def _clean_html(raw: str) -> str:

@@ -5,15 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 import polars as pl
-import streamlit as st
 
 from steampulse.dashboard.components import (
     build_calibration_comparison_chart,
     render_calibration_metrics_row,
     render_milestone_feed_list,
     render_milestone_spotlight_grid,
+    render_plotly_card,
 )
-from steampulse.dashboard.state import DashboardContext, load_calibration_metrics
+from steampulse.dashboard.state import DashboardContext, load_calibration_metrics, run_view
 
 
 def select_milestone_spotlight_rows(
@@ -62,9 +62,10 @@ def render(ctx: DashboardContext) -> None:
         .tail(14)
     )
     if not calibrated_df.is_empty():
-        st.plotly_chart(
-            build_calibration_comparison_chart(calibrated_df),
-            use_container_width=True,
-        )
+        render_plotly_card(build_calibration_comparison_chart(calibrated_df))
 
     render_milestone_feed_list(ctx.milestone_anns.to_dicts(), limit=25)
+
+
+if __name__ == "__main__":
+    run_view(render)

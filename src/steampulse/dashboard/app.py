@@ -1,16 +1,21 @@
-"""Executive SaaS Bento UI/UX Dashboard shell for SteamPulse Market Intelligence."""
+"""Executive SaaS Bento UI/UX Dashboard shell powered by native st.navigation."""
 
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import polars as pl
 import streamlit as st
 
 from steampulse.analytics.trend_analyzer import MarketTrendAnalyzer
 from steampulse.collectors.pipeline import CollectionPipeline
-from steampulse.dashboard.components import inject_custom_css, render_top_header
-from steampulse.dashboard.pages import PAGE_OPTIONS, PAGE_RENDERERS
+from steampulse.dashboard.components import (
+    LOGO_ICON_PATH,
+    LOGO_PATH,
+    inject_custom_css,
+    render_top_header,
+)
 from steampulse.dashboard.state import (
     build_dashboard_context,
     clear_dashboard_caches,
@@ -19,13 +24,17 @@ from steampulse.dashboard.state import (
     load_calibration_metrics,
     load_ccu_telemetry,
     load_data,
+    reset_active_context,
+    set_active_context,
 )
+from steampulse.dashboard.views import PAGE_SPECS
 from steampulse.storage.db import SteamPulseDB
 
 _compute_donut_segments = compute_donut_segments
 
 __all__ = [
     "_compute_donut_segments",
+    "build_navigation_pages",
     "get_db",
     "load_calibration_metrics",
     "load_ccu_telemetry",
@@ -36,31 +45,25 @@ __all__ = [
 ]
 
 
-def render_sidebar(db: SteamPulseDB, games_df: pl.DataFrame) -> str:
-    """Render dark charcoal sidebar navigation, live collection controls, and CSV export."""
+def build_navigation_pages() -> dict[str, list[Any]]:
+    """Construct grouped native st.Page entries for Streamlit's sidebar navigation."""
+    return {
+        "NAVIGATION MENU": [
+            st.Page(
+                spec.script_path,
+                title=spec.title,
+                icon=spec.icon,
+                url_path=spec.url_path,
+                default=spec.default,
+            )
+            for spec in PAGE_SPECS
+        ]
+    }
+
+
+def render_sidebar(db: SteamPulseDB, games_df: pl.DataFrame) -> None:
+    """Render dark sidebar pipeline controls, custom AppID tracker, and CSV export."""
     with st.sidebar:
-        st.markdown(
-            """
-            <div style="display:flex; align-items:center; gap:12px; padding:4px 2px 14px 2px;">
-                <div style="width:36px; height:36px; border-radius:10px; background:#D9F938; color:#141619; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:1.15rem;">
-                    ⚡
-                </div>
-                <div>
-                    <div style="font-size:1.15rem; font-weight:800; color:#FFFFFF; letter-spacing:-0.02em;">SteamPulse</div>
-                    <div style="font-size:0.70rem; color:#94A3B8; font-weight:700; letter-spacing:0.05em;">MARKET INTELLIGENCE OS</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        st.caption("NAVIGATION MENU")
-        active_page = st.radio(
-            "Navigation",
-            options=list(PAGE_OPTIONS),
-            label_visibility="collapsed",
-        )
-
         st.divider()
         st.caption("LIVE TELEMETRY PIPELINE")
         collect_limit = st.number_input(
@@ -116,27 +119,21 @@ def render_sidebar(db: SteamPulseDB, games_df: pl.DataFrame) -> str:
                 use_container_width=True,
             )
 
-        st.markdown(
-            """
-            <div style="margin-top:20px; padding:12px 14px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:space-between;">
-                <div>
-                    <div style="font-size:0.79rem; font-weight:700; color:#F8FAFC;">Hybrid ML Engine v3.0</div>
-                    <div style="font-size:0.69rem; color:#94A3B8;">Boxleiter + Residual CV</div>
-                </div>
-                <span style="width:9px; height:9px; border-radius:50%; background:#D9F938;"></span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    return str(active_page)
+        with st.container(border=True):
+            st.caption("HYBRID ML ENGINE")
+            st.markdown("**Boxleiter + Residual CV**")
 
 
 def main() -> None:
-    """Render the SteamPulse dashboard shell and dispatch to the active page module."""
+    """Mount native st.navigation, render shared shell header/sidebar, and run active view."""
     inject_custom_css()
+    st.logo(str(LOGO_PATH), icon_image=str(LOGO_ICON_PATH), size="large")
+
+    pg = st.navigation(build_navigation_pages(), position="sidebar", expanded=True)
+
     db = get_db()
     games_df, tags_df, anns_df = load_data(str(db.db_path))
-    active_page = render_sidebar(db, games_df)
+    render_sidebar(db, games_df)
 
     ctx = build_dashboard_context(
         db,
@@ -150,31 +147,30 @@ def main() -> None:
         return
 
     render_top_header(
-        title=active_page.split(" ", 1)[1] if " " in active_page else active_page,
+        title=pg.title,
         subtitle="Hybrid Sales Estimation (Reviews + Live CCU + Official ISteamNews Celebratory Milestones)",
         total_games=ctx.games_df.height,
         milestone_posts=ctx.milestone_anns.height,
         total_ccu=ctx.total_ccu,
     )
 
-    page_renderer = PAGE_RENDERERS.get(active_page)
-    if page_renderer is not None:
-        page_renderer(ctx)
+    token = set_active_context(ctx)
+    try:
+        pg.run()
+    finally:
+        reset_active_context(token)
 
 
 def run_app() -> None:
-    """Configure Streamlit page metadata and mount the hidden multipage shell."""
+    """Configure Streamlit page metadata and launch the multipage Executive Bento shell."""
     st.set_page_config(
         page_title="SteamPulse — Executive Market Intelligence",
         page_icon="⚡",
         layout="wide",
         initial_sidebar_state="expanded",
+        menu_items={"Get Help": None, "Report a bug": None, "About": None},
     )
-    pg = st.navigation(
-        [st.Page(main, title="SteamPulse — Executive Market Intelligence", icon="⚡", default=True)],
-        position="hidden",
-    )
-    pg.run()
+    main()
 
 
 if __name__ == "__main__":

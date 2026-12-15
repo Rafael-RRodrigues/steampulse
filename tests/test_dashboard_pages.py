@@ -1,4 +1,4 @@
-"""Unit and integration tests for modular dashboard pages, state context, and app shell."""
+"""Unit and integration tests for modular dashboard views, state context, and st.navigation shell."""
 
 from __future__ import annotations
 
@@ -12,26 +12,26 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from steampulse.dashboard import app as dashboard_app
-from steampulse.dashboard import pages, state
-from steampulse.dashboard.pages import (
-    PAGE_CATALOG,
-    PAGE_MILESTONES,
-    PAGE_OPTIONS,
-    PAGE_OVERVIEW,
-    PAGE_RADAR,
-    PAGE_RENDERERS,
-    PAGE_SIMULATOR,
-)
-from steampulse.dashboard.pages.catalog import filter_and_sort_catalog
-from steampulse.dashboard.pages.milestones import select_milestone_spotlight_rows
-from steampulse.dashboard.pages.overview import deduplicate_milestone_feed
+from steampulse.dashboard import state, views
 from steampulse.dashboard.state import (
     build_dashboard_context,
     clear_dashboard_caches,
     compute_donut_segments,
+    get_active_context,
     get_db,
+    reset_active_context,
+    run_view,
+    set_active_context,
 )
 from steampulse.dashboard.static_exporter import _seed_demo_catalog
+from steampulse.dashboard.views import (
+    PAGE_OPTIONS,
+    PAGE_RENDERERS,
+    PAGE_SPECS,
+)
+from steampulse.dashboard.views.catalog import filter_and_sort_catalog
+from steampulse.dashboard.views.milestones import select_milestone_spotlight_rows
+from steampulse.dashboard.views.overview import deduplicate_milestone_feed
 from steampulse.storage.db import SteamPulseDB
 
 
@@ -47,8 +47,10 @@ def _reset_streamlit_caches() -> Iterator[None]:
 def test_modular_dashboard_pages_structure_and_loc_budget() -> None:
     app_path = Path(dashboard_app.__file__).resolve()
     state_path = Path(state.__file__).resolve()
-    pages_dir = Path(pages.__file__).resolve().parent
+    views_dir = Path(views.__file__).resolve().parent
 
+    # Legacy pages/ directory must not exist next to app.py so st.navigation stays authoritative
+    assert not (app_path.parent / "pages").exists()
     assert len(app_path.read_text(encoding="utf-8").splitlines()) <= 400
     assert len(state_path.read_text(encoding="utf-8").splitlines()) <= 400
 
@@ -61,14 +63,16 @@ def test_modular_dashboard_pages_structure_and_loc_budget() -> None:
         "simulator.py",
     )
     for mod_name in expected_modules:
-        mod_path = pages_dir / mod_name
+        mod_path = views_dir / mod_name
         assert mod_path.is_file()
         assert len(mod_path.read_text(encoding="utf-8").splitlines()) <= 400
 
     assert set(PAGE_OPTIONS) == set(PAGE_RENDERERS.keys())
     assert len(PAGE_OPTIONS) == 5
+    assert len(PAGE_SPECS) == 5
     assert "spotlight_targets" not in app_path.read_text(encoding="utf-8")
-    assert "spotlight_targets" not in (pages_dir / "milestones.py").read_text(encoding="utf-8")
+    assert "spotlight_targets" not in (views_dir / "milestones.py").read_text(encoding="utf-8")
+    assert "st.radio" not in app_path.read_text(encoding="utf-8")
 
 
 def test_build_dashboard_context_empty_and_populated(tmp_path: Path) -> None:
@@ -86,6 +90,15 @@ def test_build_dashboard_context_empty_and_populated(tmp_path: Path) -> None:
     assert ctx.total_net_rev > 0
     assert ctx.milestone_games_count >= 1
     assert not ctx.milestone_anns.is_empty()
+
+    seen: list[int] = []
+    token = set_active_context(ctx)
+    try:
+        assert get_active_context() is ctx
+        run_view(lambda c: seen.append(c.games_df.height))
+    finally:
+        reset_active_context(token)
+    assert seen == [ctx.games_df.height]
 
     sent_segs, quad_segs, price_segs = compute_donut_segments(ctx.games_df, pl.DataFrame())
     assert sum(c for _, c, _ in sent_segs) == ctx.games_df.height
@@ -198,36 +211,33 @@ def test_dashboard_app_shell_empty_and_multipage_navigation(
 
     at = AppTest.from_file(app_file).run(timeout=30)
     assert not at.exception
-    assert len(at.sidebar.radio) == 1
-    assert list(at.sidebar.radio[0].options) == list(PAGE_OPTIONS)
+    # Native st.navigation replaces the brittle sidebar radio widget hack
+    assert len(at.sidebar.radio) == 0
+    assert any("Executive Overview" in m.value for m in at.markdown)
 
-    for page_name in (
-        PAGE_OVERVIEW,
-        PAGE_MILESTONES,
-        PAGE_CATALOG,
-        PAGE_RADAR,
-        PAGE_SIMULATOR,
-    ):
-        at = at.sidebar.radio[0].set_value(page_name).run(timeout=30)
-        assert not at.exception, f"Page {page_name} raised exception: {at.exception}"
-        expected_title = html.escape(page_name.split(" ", 1)[1])
-        assert any(expected_title in m.value for m in at.markdown)
+    for spec in PAGE_SPECS:
+        at = at.switch_page(spec.script_path).run(timeout=30)
+        assert not at.exception, f"View {spec.title} raised exception: {at.exception}"
+        assert any(html.escape(spec.title) in m.value for m in at.markdown)
 
-    # Verify Catalog Raw Grid mode also renders cleanly
-    at = at.sidebar.radio[0].set_value(PAGE_CATALOG).run(timeout=30)
+    # Verify Catalog native st.metric summary + Raw Grid st.dataframe column_config
+    at = at.switch_page("views/catalog.py").run(timeout=30)
+    assert len(at.metric) >= 8
     view_select = next(sb for sb in at.selectbox if sb.label.endswith("View Mode"))
     at = view_select.set_value("Raw Grid").run(timeout=30)
     assert not at.exception
     assert len(at.dataframe) >= 1
 
-    # Verify Radar toggle interaction and Simulator cohort switch render cleanly
-    at = at.sidebar.radio[0].set_value(PAGE_RADAR).run(timeout=30)
+    # Verify Radar native st.metric summary + toggle + dataframe interaction
+    at = at.switch_page("views/radar.py").run(timeout=30)
     assert not at.exception
+    assert len(at.metric) >= 4
     assert len(at.toggle) == 1
     at = at.toggle[0].set_value(False).run(timeout=30)
     assert not at.exception
 
-    at = at.sidebar.radio[0].set_value(PAGE_SIMULATOR).run(timeout=30)
+    # Verify Simulator cohort switch and bordered parameter container render cleanly
+    at = at.switch_page("views/simulator.py").run(timeout=30)
     assert not at.exception
     cohort_select = next(sb for sb in at.selectbox if sb.label == "Comparison Cohort")
     at = cohort_select.set_value("Top-Seller Cohort Only").run(timeout=30)

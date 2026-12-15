@@ -4,7 +4,27 @@ primaryColor = "#2563EB"
 backgroundColor = "#F4F7FB"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#0F172A"
-font = "sans serif"
+borderColor = "#E2E8F0"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
+paddingTop = "1.25rem"
+paddingBottom = "2.5rem"
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F8FAFC"
+dataframeHeaderTextColor = "#64748B"
+font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+
+[theme.sidebar]
+backgroundColor = "#141619"
+secondaryBackgroundColor = "#1E2229"
+textColor = "#E2E8F0"
+primaryColor = "#D9F938"
+borderColor = "#333A48"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
 
 [server]
 headless = true
@@ -13,4 +33,4 @@ headless = true
 gatherUsageStats = false
 
 [client]
-showSidebarNavigation = false
+toolbarMode = "minimal"

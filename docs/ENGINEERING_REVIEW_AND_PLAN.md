@@ -39,10 +39,10 @@
   - [x] Address Top-Seller survivorship bias in `simulate_new_game()` by sampling a broader stratified Steam catalog (or explicitly labeling "Top-Seller Cohort" vs "All-Steam" baselines).
   - [x] Surface unused persisted assets: wire `ccu_snapshots` historical charts and `analyze_yearly_trends()` into CLI and Dashboard.
   - [x] Wrap DuckDB writes in single atomic transactions, add schema migrations, and add `@st.cache_data` (with explicit invalidation on sync) in Streamlit.
-- [ ] **Phase 3 — Modularization & UI Architecture (P2)**
+- [x] **Phase 3 — Modularization & UI Architecture (P2)**
   - [x] Split `dashboard/components.py` (1,807 LOC) into external `assets/theme.css`, `charts.py`, `cards.py`, and `tables.py`.
   - [x] Split `dashboard/app.py` (869 LOC) into per-page modules (`pages/overview.py`, `milestones.py`, `catalog.py`, `radar.py`, `simulator.py`).
-  - [ ] Replace fragile Streamlit internal DOM CSS hacks where native Streamlit APIs (`st.navigation`, `st.metric`, `st.dataframe` column config) suffice.
+  - [x] Replace fragile Streamlit internal DOM CSS hacks where native Streamlit APIs (`st.navigation`, `st.metric`, `st.dataframe` column config) suffice.
   - [x] Remove `steampulse commit-and-push` from `cli.py`.
 - [ ] **Phase 4 — Testing, Dependency Pinning & CI/CD (P1–P2)**
   - [ ] Add a lockfile (`uv.lock`), pin compatible version ranges in `pyproject.toml`, and configure `[tool.mypy]`.

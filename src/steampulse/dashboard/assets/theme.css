@@ -1,165 +1,21 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
 
-html, body, [class*="css"] {
-    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
-    color: #0F172A;
+:root {
+    --sp-canvas-bg: #F4F7FB;
+    --sp-sidebar-bg: #141619;
+    --sp-accent-lime: #D9F938;
+    --sp-ink-primary: #0F172A;
+    --sp-card-bg: #FFFFFF;
+    --sp-border-subtle: #E2E8F0;
 }
 
-/* Main App Canvas — Force true full-width container across all Streamlit versions */
+html, body {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--sp-ink-primary);
+}
+
 .stApp {
-    background-color: #F4F7FB !important;
-}
-.block-container,
-[data-testid="stMainBlockContainer"] {
-    max-width: 100% !important;
-    width: 100% !important;
-    padding-top: 1.25rem !important;
-    padding-bottom: 2.5rem !important;
-    padding-left: 2rem !important;
-    padding-right: 2rem !important;
-}
-
-/* Hide Streamlit default chrome & Deploy button for a clean SaaS finish */
-#MainMenu {visibility: hidden;}
-footer {visibility: hidden;}
-[data-testid="stAppDeployButton"],
-.stDeployButton {
-    display: none !important;
-}
-header[data-testid="stHeader"] {
-    background: rgba(244, 247, 251, 0.85) !important;
-    backdrop-filter: blur(8px);
-    height: 2.6rem !important;
-}
-
-/* Wrap every Plotly chart cleanly in a white Bento card */
-div[data-testid="stPlotlyChart"] {
-    background: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-radius: 16px;
-    padding: 12px 14px 6px 14px;
-    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
-    margin-bottom: 16px;
-    overflow: hidden;
-}
-
-/* Crisp white styling for native Streamlit filter widgets on light canvas */
-div[data-testid="stSelectbox"] > div > div,
-div[data-testid="stTextInput"] > div > div,
-div[data-testid="stMultiSelect"] > div > div {
-    background-color: #FFFFFF !important;
-    border-radius: 10px !important;
-    border-color: #DCE3EE !important;
-}
-
-/* =========================================================================
-   DARK CHARCOAL SIDEBAR (RelationHub & Pepper CRM Style)
-   ========================================================================= */
-section[data-testid="stSidebar"] {
-    background-color: #141619 !important;
-    border-right: 1px solid #23272F !important;
-    min-width: 256px !important;
-    max-width: 280px !important;
-}
-section[data-testid="stSidebar"] * {
-    color: #E2E8F0 !important;
-}
-section[data-testid="stSidebar"] .stCaption,
-section[data-testid="stSidebar"] small {
-    color: #94A3B8 !important;
-    letter-spacing: 0.06em !important;
-    font-weight: 700 !important;
-    font-size: 0.70rem !important;
-}
-section[data-testid="stSidebar"] hr {
-    border-color: rgba(148, 163, 184, 0.16) !important;
-    margin: 14px 0 !important;
-}
-
-/* Sidebar Radio Navigation styled as sleek SaaS menu items (hide native radio circles) */
-section[data-testid="stSidebar"] div[role="radiogroup"] {
-    gap: 6px !important;
-}
-section[data-testid="stSidebar"] div[role="radiogroup"] > label {
-    background: rgba(255, 255, 255, 0.03) !important;
-    border: 1px solid rgba(255, 255, 255, 0.06) !important;
-    border-radius: 10px !important;
-    padding: 10px 14px !important;
-    transition: all 0.18s ease !important;
-    cursor: pointer !important;
-    width: 100% !important;
-}
-section[data-testid="stSidebar"] div[role="radiogroup"] > label > div:first-child,
-section[data-testid="stSidebar"] label[data-baseweb="radio"] > div:first-child {
-    display: none !important;
-    width: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
-    background: rgba(217, 249, 56, 0.10) !important;
-    border-color: rgba(217, 249, 56, 0.35) !important;
-}
-section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
-    background: rgba(217, 249, 56, 0.16) !important;
-    border: 1px solid #D9F938 !important;
-    box-shadow: 0 0 18px rgba(217, 249, 56, 0.12) !important;
-}
-section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {
-    color: #D9F938 !important;
-    font-weight: 700 !important;
-}
-
-/* Fix dark sidebar NumberInput & Stepper (- / +) button contrast */
-section[data-testid="stSidebar"] div[data-testid="stNumberInputContainer"] {
-    background-color: #1E2229 !important;
-    border: 1px solid #333A48 !important;
-    border-radius: 10px !important;
-    overflow: hidden !important;
-}
-section[data-testid="stSidebar"] input {
-    background-color: #1E2229 !important;
-    color: #F8FAFC !important;
-    border: none !important;
-}
-section[data-testid="stSidebar"] button[data-testid="stNumberInputStepDown"],
-section[data-testid="stSidebar"] button[data-testid="stNumberInputStepUp"] {
-    background-color: #262B36 !important;
-    color: #F8FAFC !important;
-    border-left: 1px solid #333A48 !important;
-}
-section[data-testid="stSidebar"] button[data-testid="stNumberInputStepDown"]:hover,
-section[data-testid="stSidebar"] button[data-testid="stNumberInputStepUp"]:hover {
-    background-color: #363D4D !important;
-}
-section[data-testid="stSidebar"] button[data-testid="stNumberInputStepDown"] svg,
-section[data-testid="stSidebar"] button[data-testid="stNumberInputStepUp"] svg {
-    fill: #F8FAFC !important;
-    color: #F8FAFC !important;
-}
-section[data-testid="stSidebar"] details {
-    background: #1B1F27 !important;
-    border: 1px solid #2A303C !important;
-    border-radius: 10px !important;
-}
-section[data-testid="stSidebar"] button[kind="primary"] {
-    background: linear-gradient(135deg, #D9F938 0%, #B8E619 100%) !important;
-    color: #141619 !important;
-    border: none !important;
-    font-weight: 800 !important;
-    border-radius: 10px !important;
-}
-section[data-testid="stSidebar"] button[kind="primary"] * {
-    color: #141619 !important;
-    font-weight: 800 !important;
-}
-section[data-testid="stSidebar"] button[kind="secondary"] {
-    background: #1E2229 !important;
-    border: 1px solid #333A48 !important;
-    border-radius: 10px !important;
-}
-section[data-testid="stSidebar"] button[kind="secondary"]:hover {
-    border-color: #D9F938 !important;
+    background-color: var(--sp-canvas-bg);
 }
 
 /* =========================================================================

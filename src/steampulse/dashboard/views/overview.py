@@ -18,10 +18,11 @@ from steampulse.dashboard.components import (
     render_ccu_velocity_card,
     render_dark_cohort_card,
     render_milestone_feed_list,
+    render_plotly_card,
     render_saas_games_table,
     render_sparkline_kpi_row,
 )
-from steampulse.dashboard.state import DashboardContext, load_ccu_telemetry
+from steampulse.dashboard.state import DashboardContext, load_ccu_telemetry, run_view
 
 
 def deduplicate_milestone_feed(milestone_anns: pl.DataFrame) -> list[dict[str, Any]]:
@@ -87,13 +88,12 @@ def render(ctx: DashboardContext) -> None:
 
     c_chart1, c_chart2 = st.columns(2)
     with c_chart1:
-        st.plotly_chart(build_price_distribution_chart(ctx.paid_games_df), use_container_width=True)
+        render_plotly_card(build_price_distribution_chart(ctx.paid_games_df))
 
     with c_chart2:
         if not ctx.trends_df.is_empty():
-            st.plotly_chart(
-                build_top_subgenres_chart(ctx.trends_df, limit=10, height=370, show_legend=True),
-                use_container_width=True,
+            render_plotly_card(
+                build_top_subgenres_chart(ctx.trends_df, limit=10, height=370, show_legend=True)
             )
 
     ccu_snapshots_df, ccu_velocity_df = load_ccu_telemetry(str(ctx.db.db_path))
@@ -105,15 +105,13 @@ def render(ctx: DashboardContext) -> None:
         with col_ccu_chart:
             top_ccu_ids = ccu_velocity_df.head(6)["app_id"].to_list()
             if max_snaps >= 2 and not ccu_snapshots_df.is_empty():
-                st.plotly_chart(
+                render_plotly_card(
                     build_ccu_history_chart(ccu_snapshots_df, top_ccu_ids),
-                    use_container_width=True,
                     config={"displayModeBar": False},
                 )
             else:
-                st.plotly_chart(
+                render_plotly_card(
                     build_ccu_baseline_chart(ccu_velocity_df, limit=8),
-                    use_container_width=True,
                     config={"displayModeBar": False},
                 )
 
@@ -121,3 +119,7 @@ def render(ctx: DashboardContext) -> None:
         ctx.games_df.sort("net_revenue_usd", descending=True).head(15).to_dicts(),
         table_title="Top 15 Revenue Leaders — Executive Snapshot",
     )
+
+
+if __name__ == "__main__":
+    run_view(render)

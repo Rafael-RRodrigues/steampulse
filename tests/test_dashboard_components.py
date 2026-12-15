@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import tomllib
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import plotly.graph_objects as go
 import polars as pl
 
 from steampulse.dashboard import components
 from steampulse.dashboard.components import (
+    LOGO_ICON_PATH,
+    LOGO_PATH,
     THEME_CSS_PATH,
     apply_executive_plotly_theme,
     build_calibration_comparison_chart,
@@ -30,6 +33,7 @@ from steampulse.dashboard.components import (
     render_dark_cohort_card,
     render_milestone_feed_list,
     render_milestone_spotlight_grid,
+    render_plotly_card,
     render_saas_games_table,
     render_simulator_projection_kpis,
     render_sparkline_kpi_row,
@@ -44,10 +48,44 @@ from steampulse.dashboard.components.tables import render_saas_games_table as ta
 
 def test_external_css_theme_and_injection_preserves_bento_palette() -> None:
     assert THEME_CSS_PATH.is_file()
+    assert LOGO_PATH.is_file()
+    assert LOGO_ICON_PATH.is_file()
+
     css_text = load_theme_css()
     assert "#F4F7FB" in css_text
     assert "#141619" in css_text
     assert "#D9F938" in css_text
+
+    # Fragile Streamlit internal DOM CSS selectors must remain absent
+    for fragile_selector in (
+        '[class*="css"]',
+        ".block-container",
+        "stMainBlockContainer",
+        "stAppDeployButton",
+        'div[role="radiogroup"]',
+        'label[data-baseweb="radio"]',
+        "stNumberInputStepDown",
+        "stNumberInputStepUp",
+        "stNumberInputContainer",
+        'div[data-testid="stPlotlyChart"]',
+        'div[data-testid="stSelectbox"]',
+        'button[kind="primary"]',
+    ):
+        assert fragile_selector not in css_text
+
+    logo_svg = LOGO_PATH.read_text(encoding="utf-8")
+    icon_svg = LOGO_ICON_PATH.read_text(encoding="utf-8")
+    assert "#D9F938" in logo_svg and "#141619" in logo_svg
+    assert "#D9F938" in icon_svg and "#141619" in icon_svg
+
+    # Verify native Streamlit config preserves Executive SaaS Bento palette
+    config_path = Path(__file__).resolve().parents[1] / ".streamlit" / "config.toml"
+    cfg = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert cfg["theme"]["backgroundColor"] == "#F4F7FB"
+    assert cfg["theme"]["sidebar"]["backgroundColor"] == "#141619"
+    assert cfg["theme"]["sidebar"]["primaryColor"] == "#D9F938"
+    assert cfg["client"]["toolbarMode"] == "minimal"
+    assert "showSidebarNavigation" not in cfg["client"]
 
     rendered: list[str] = []
     with patch("steampulse.dashboard.components.st.markdown", side_effect=lambda h, **_: rendered.append(h)):
@@ -374,6 +412,16 @@ def test_plotly_theme_and_reusable_chart_builders() -> None:
         }
     )
     assert "25 Titles" in str(fig_sim.layout.title.text)
+
+    mock_container = MagicMock()
+    with (
+        patch("steampulse.dashboard.components.charts.st.container", return_value=mock_container) as cnt_mock,
+        patch("steampulse.dashboard.components.charts.st.plotly_chart") as chart_mock,
+    ):
+        render_plotly_card(fig_sim, config={"displayModeBar": False})
+    cnt_mock.assert_called_once_with(border=True)
+    mock_container.__enter__.assert_called_once()
+    chart_mock.assert_called_once_with(fig_sim, use_container_width=True, config={"displayModeBar": False})
 
 
 def test_component_edge_cases_and_formatting() -> None:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextvars
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import polars as pl
@@ -221,3 +223,34 @@ def build_dashboard_context(
         quadrant_segs=quadrant_segs,
         price_segs=price_segs,
     )
+
+
+_ACTIVE_CONTEXT: contextvars.ContextVar[DashboardContext | None] = contextvars.ContextVar(
+    "steampulse_active_dashboard_context",
+    default=None,
+)
+
+
+def set_active_context(ctx: DashboardContext | None) -> contextvars.Token[DashboardContext | None]:
+    """Bind the active DashboardContext for the duration of st.navigation page execution."""
+    return _ACTIVE_CONTEXT.set(ctx)
+
+
+def reset_active_context(token: contextvars.Token[DashboardContext | None]) -> None:
+    """Restore the previous active DashboardContext token after page execution."""
+    _ACTIVE_CONTEXT.reset(token)
+
+
+def get_active_context() -> DashboardContext | None:
+    """Return the bound DashboardContext or build one cleanly from cached DuckDB data."""
+    ctx = _ACTIVE_CONTEXT.get()
+    if ctx is not None:
+        return ctx
+    return build_dashboard_context(get_db())
+
+
+def run_view(renderer: Callable[[DashboardContext], None]) -> None:
+    """Execute a modular view renderer using the active DashboardContext."""
+    ctx = get_active_context()
+    if ctx is not None:
+        renderer(ctx)
