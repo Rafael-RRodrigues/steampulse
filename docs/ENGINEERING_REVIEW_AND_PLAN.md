@@ -41,7 +41,7 @@
   - [x] Wrap DuckDB writes in single atomic transactions, add schema migrations, and add `@st.cache_data` (with explicit invalidation on sync) in Streamlit.
 - [ ] **Phase 3 — Modularization & UI Architecture (P2)**
   - [x] Split `dashboard/components.py` (1,807 LOC) into external `assets/theme.css`, `charts.py`, `cards.py`, and `tables.py`.
-  - [ ] Split `dashboard/app.py` (869 LOC) into per-page modules (`pages/overview.py`, `milestones.py`, `catalog.py`, `radar.py`, `simulator.py`).
+  - [x] Split `dashboard/app.py` (869 LOC) into per-page modules (`pages/overview.py`, `milestones.py`, `catalog.py`, `radar.py`, `simulator.py`).
   - [ ] Replace fragile Streamlit internal DOM CSS hacks where native Streamlit APIs (`st.navigation`, `st.metric`, `st.dataframe` column config) suffice.
   - [x] Remove `steampulse commit-and-push` from `cli.py`.
 - [ ] **Phase 4 — Testing, Dependency Pinning & CI/CD (P1–P2)**
