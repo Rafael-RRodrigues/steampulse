@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import html
 import json
 import logging
 import re
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from typing import Any
 
 import httpx
 
 from steampulse.analytics.milestone_extractor import analyze_announcement
+from steampulse.collectors.http_utils import request_with_retry
 from steampulse.config import (
     STEAM_CURRENT_PLAYERS_URL,
     STEAM_NEWS_URL,
@@ -24,17 +25,9 @@ from steampulse.config import (
 
 logger = logging.getLogger(__name__)
 
-_APPID_RE = re.compile(r'data-ds-appid="(\d+)')
-_TAGIDS_RE = re.compile(r'data-ds-tagids="(\[[0-9,\s]+\])"')
-_TITLE_RE = re.compile(r'<span class="title">(.*?)</span>', re.DOTALL)
-_RELEASED_RE = re.compile(
-    r'<div class="search_released responsive_secondrow">\s*(.*?)\s*</div>', re.DOTALL
-)
 _TOOLTIP_REVIEWS_RE = re.compile(
     r"(\d+)%\s+of\s+the\s+([\d,]+)\s+user\s+reviews", re.IGNORECASE
 )
-_PRICE_FINAL_RE = re.compile(r'data-price-final="(\d+)"')
-_DISCOUNT_RE = re.compile(r'data-discount="(\d+)"')
 _YEAR_RE = re.compile(r"\b(19\d\d|20\d\d)\b")
 _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 
@@ -47,11 +40,132 @@ def _extract_year(date_str: str, default_year: int | None = None) -> int:
     return default_year if default_year is not None else current_year()
 
 
+def _is_predominantly_cyrillic(text: str, threshold: float = 0.25) -> bool:
+    """Return True when Cyrillic characters exceed `threshold` of alphabetic letters."""
+    if not text:
+        return False
+    cyrillic_count = len(_CYRILLIC_RE.findall(text))
+    if cyrillic_count == 0:
+        return False
+    alpha_count = sum(1 for ch in text if ch.isalpha())
+    if alpha_count == 0:
+        return False
+    return (cyrillic_count / alpha_count) > threshold
+
+
+class _SteamSearchResultParser(HTMLParser):
+    """Structured HTML parser for Steam's search/results infinite-scroll markup."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[dict[str, Any]] = []
+        self._current: dict[str, Any] | None = None
+        self._anchor_depth = 0
+        self._title_depth = 0
+        self._released_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        classes = set(attr_map.get("class", "").split())
+
+        if tag == "a" and self._current is None:
+            raw_appid = attr_map.get("data-ds-appid", "").strip()
+            if "search_result_row" in classes or raw_appid:
+                first_id = raw_appid.split(",")[0].strip()
+                if first_id.isdigit():
+                    self._current = {
+                        "app_id": int(first_id),
+                        "tag_ids_raw": attr_map.get("data-ds-tagids", ""),
+                        "title_parts": [],
+                        "released_parts": [],
+                        "price_final": None,
+                        "discount": None,
+                        "review_tooltip": "",
+                        "platforms": [],
+                    }
+                    self._anchor_depth = 1
+                    return
+
+        if self._current is None:
+            return
+
+        if tag == "a":
+            self._anchor_depth += 1
+
+        if tag == "span" and "title" in classes and self._title_depth == 0:
+            self._title_depth = 1
+        elif self._title_depth > 0:
+            self._title_depth += 1
+
+        if tag == "div" and "search_released" in classes and self._released_depth == 0:
+            self._released_depth = 1
+        elif self._released_depth > 0:
+            self._released_depth += 1
+
+        if "data-price-final" in attr_map and attr_map["data-price-final"].isdigit():
+            self._current["price_final"] = int(attr_map["data-price-final"])
+        if "data-discount" in attr_map and attr_map["data-discount"].isdigit():
+            self._current["discount"] = int(attr_map["data-discount"])
+
+        tooltip = attr_map.get("data-tooltip-html", "")
+        if tooltip and "user review" in tooltip.lower():
+            self._current["review_tooltip"] = tooltip
+
+        if "platform_img" in classes:
+            if "win" in classes and "Windows" not in self._current["platforms"]:
+                self._current["platforms"].append("Windows")
+            if "mac" in classes and "Mac" not in self._current["platforms"]:
+                self._current["platforms"].append("Mac")
+            if "linux" in classes and "Linux" not in self._current["platforms"]:
+                self._current["platforms"].append("Linux")
+
+    def handle_data(self, data: str) -> None:
+        if self._current is None:
+            return
+        if self._title_depth > 0:
+            self._current["title_parts"].append(data)
+        if self._released_depth > 0:
+            self._current["released_parts"].append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._current is None:
+            return
+        if self._title_depth > 0:
+            self._title_depth -= 1
+        if self._released_depth > 0:
+            self._released_depth -= 1
+        if tag == "a":
+            self._anchor_depth -= 1
+            if self._anchor_depth <= 0:
+                self.rows.append(self._current)
+                self._current = None
+                self._anchor_depth = 0
+                self._title_depth = 0
+                self._released_depth = 0
+
+
+def parse_top_sellers_html(results_html: str) -> list[dict[str, Any]]:
+    """Parse Steam Top Sellers HTML rows into normalized raw row dictionaries."""
+    parser = _SteamSearchResultParser()
+    parser.feed(results_html or "")
+    parser.close()
+    if parser._current is not None:
+        parser.rows.append(parser._current)
+    return parser.rows
+
+
 class SteamAPIClient:
     """Async client for querying Steam Store Top Sellers, Review Histograms, CCU, and Developer News."""
 
-    def __init__(self, timeout: float = 15.0) -> None:
+    def __init__(
+        self,
+        timeout: float = 15.0,
+        max_retries: int = 3,
+        base_backoff: float = 0.5,
+    ) -> None:
         self.timeout = timeout
+        self.max_retries = max_retries
+        self.base_backoff = base_backoff
         self.headers = {
             "User-Agent": (
                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -60,10 +174,36 @@ class SteamAPIClient:
             "Accept-Language": "en-US,en;q=0.9",
         }
 
-    async def fetch_popular_tag_map(self, client: httpx.AsyncClient) -> dict[int, str]:
+    async def _get(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        retry_counter: dict[str, int] | None = None,
+    ) -> httpx.Response:
+        return await request_with_retry(
+            client,
+            "GET",
+            url,
+            params=params,
+            timeout=self.timeout,
+            max_retries=self.max_retries,
+            base_backoff=self.base_backoff,
+            retry_counter=retry_counter,
+        )
+
+    async def fetch_popular_tag_map(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        retry_counter: dict[str, int] | None = None,
+    ) -> dict[int, str]:
         """Fetch the official Steam tagid -> English tag name mapping."""
         try:
-            resp = await client.get(STEAM_POPULAR_TAGS_URL, timeout=self.timeout)
+            resp = await self._get(
+                client, STEAM_POPULAR_TAGS_URL, retry_counter=retry_counter
+            )
             resp.raise_for_status()
             data = resp.json()
             return {int(item["tagid"]): str(item["name"]) for item in data if "tagid" in item}
@@ -72,13 +212,17 @@ class SteamAPIClient:
             return {}
 
     async def fetch_top_sellers(
-        self, client: httpx.AsyncClient, limit: int = 100
+        self,
+        client: httpx.AsyncClient,
+        limit: int = 100,
+        *,
+        retry_counter: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Fetch the top `limit` best-selling games directly from Steam's Top Sellers tab
         (`filter=topsellers&category1=998` where category1=998 filters for standalone games).
         """
-        tag_map = await self.fetch_popular_tag_map(client)
+        tag_map = await self.fetch_popular_tag_map(client, retry_counter=retry_counter)
         collected: list[dict[str, Any]] = []
         seen_app_ids: set[int] = set()
         start = 0
@@ -95,8 +239,11 @@ class SteamAPIClient:
                 "cc": "us",
                 "l": "en",
             }
-            resp = await client.get(
-                STEAM_SEARCH_RESULTS_URL, params=params, timeout=self.timeout
+            resp = await self._get(
+                client,
+                STEAM_SEARCH_RESULTS_URL,
+                params=params,
+                retry_counter=retry_counter,
             )
             resp.raise_for_status()
             payload = resp.json()
@@ -104,34 +251,28 @@ class SteamAPIClient:
             if not results_html:
                 break
 
-            parts = results_html.split('<a href="https://store.steampowered.com/')
-            for part in parts[1:]:
-                block = '<a href="https://store.steampowered.com/' + part
-                appid_m = _APPID_RE.search(block)
-                if not appid_m:
-                    continue
-                app_id = int(appid_m.group(1))
+            parsed_rows = parse_top_sellers_html(results_html)
+            if not parsed_rows:
+                break
+
+            for row in parsed_rows:
+                app_id = int(row["app_id"])
                 if app_id in seen_app_ids:
                     continue
 
-                title_m = _TITLE_RE.search(block)
-                name = html.unescape(title_m.group(1).strip()) if title_m else f"App {app_id}"
+                raw_title = "".join(row["title_parts"]).strip()
+                name = raw_title if raw_title else f"App {app_id}"
 
-                rel_m = _RELEASED_RE.search(block)
                 default_yr = current_year()
-                release_date = (
-                    html.unescape(rel_m.group(1).strip()) if rel_m else str(default_yr)
-                )
+                raw_release = "".join(row["released_parts"]).strip()
+                release_date = raw_release if raw_release else str(default_yr)
                 release_year = _extract_year(release_date, default_year=default_yr)
 
-                price_m = _PRICE_FINAL_RE.search(block)
-                price_cents = int(price_m.group(1)) if price_m else 0
+                price_cents = int(row["price_final"]) if row["price_final"] is not None else 0
                 price_usd = round(price_cents / 100.0, 2)
+                discount_pct = int(row["discount"]) if row["discount"] is not None else 0
 
-                disc_m = _DISCOUNT_RE.search(block)
-                discount_pct = int(disc_m.group(1)) if disc_m else 0
-
-                rev_m = _TOOLTIP_REVIEWS_RE.search(block)
+                rev_m = _TOOLTIP_REVIEWS_RE.search(row["review_tooltip"])
                 if rev_m:
                     score_pct = float(rev_m.group(1))
                     tot_reviews = int(rev_m.group(2).replace(",", ""))
@@ -143,21 +284,13 @@ class SteamAPIClient:
                     pos_reviews = 0
                     neg_reviews = 0
 
-                platforms = []
-                if "platform_img win" in block:
-                    platforms.append("Windows")
-                if "platform_img mac" in block:
-                    platforms.append("Mac")
-                if "platform_img linux" in block:
-                    platforms.append("Linux")
-                if not platforms:
-                    platforms.append("Windows")
+                platforms = list(row["platforms"]) or ["Windows"]
 
                 tag_names: list[str] = []
-                tagids_m = _TAGIDS_RE.search(block)
-                if tagids_m:
+                raw_tagids = row["tag_ids_raw"]
+                if raw_tagids:
                     try:
-                        tid_list = json.loads(tagids_m.group(1))
+                        tid_list = json.loads(raw_tagids)
                         for tid in tid_list:
                             tname = tag_map.get(int(tid))
                             if tname and tname not in tag_names:
@@ -205,7 +338,11 @@ class SteamAPIClient:
         return collected
 
     async def fetch_review_histogram(
-        self, client: httpx.AsyncClient, app_id: int
+        self,
+        client: httpx.AsyncClient,
+        app_id: int,
+        *,
+        retry_counter: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """
         Fetch verified all-time global review totals from Steam's appreviewhistogram endpoint.
@@ -213,7 +350,9 @@ class SteamAPIClient:
         """
         url = STEAM_REVIEW_HISTOGRAM_URL.format(app_id=app_id)
         try:
-            resp = await client.get(url, params={"l": "english"}, timeout=self.timeout)
+            resp = await self._get(
+                client, url, params={"l": "english"}, retry_counter=retry_counter
+            )
             resp.raise_for_status()
             rollups = resp.json().get("results", {}).get("rollups", [])
             if not rollups:
@@ -232,13 +371,20 @@ class SteamAPIClient:
             logger.warning("Failed to fetch review histogram for app_id=%s: %s", app_id, exc)
             return {}
 
-    async def fetch_current_ccu(self, client: httpx.AsyncClient, app_id: int) -> int:
+    async def fetch_current_ccu(
+        self,
+        client: httpx.AsyncClient,
+        app_id: int,
+        *,
+        retry_counter: dict[str, int] | None = None,
+    ) -> int:
         """Fetch live concurrent active players (CCU) from ISteamUserStats."""
         try:
-            resp = await client.get(
+            resp = await self._get(
+                client,
                 STEAM_CURRENT_PLAYERS_URL,
                 params={"appid": str(app_id)},
-                timeout=self.timeout,
+                retry_counter=retry_counter,
             )
             resp.raise_for_status()
             data = resp.json().get("response", {})
@@ -253,6 +399,8 @@ class SteamAPIClient:
         app_id: int,
         max_keep: int = 15,
         is_dlc: bool = False,
+        *,
+        retry_counter: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Fetch the full history (up to 100 posts, untruncated `maxlength=0`) of official
@@ -270,7 +418,9 @@ class SteamAPIClient:
             params["feeds"] = "steam_community_announcements"
 
         try:
-            resp = await client.get(STEAM_NEWS_URL, params=params, timeout=self.timeout)
+            resp = await self._get(
+                client, STEAM_NEWS_URL, params=params, retry_counter=retry_counter
+            )
             resp.raise_for_status()
             newsitems = resp.json().get("appnews", {}).get("newsitems", [])
 
@@ -282,8 +432,11 @@ class SteamAPIClient:
                     "maxlength": "0",
                     "format": "json",
                 }
-                resp2 = await client.get(
-                    STEAM_NEWS_URL, params=fallback_params, timeout=self.timeout
+                resp2 = await self._get(
+                    client,
+                    STEAM_NEWS_URL,
+                    params=fallback_params,
+                    retry_counter=retry_counter,
                 )
                 if resp2.status_code == 200:
                     newsitems = resp2.json().get("appnews", {}).get("newsitems", [])
@@ -297,9 +450,9 @@ class SteamAPIClient:
                 feedlabel = str(item.get("feedlabel") or "Community Announcements")
 
                 if (
-                    _CYRILLIC_RE.search(title)
-                    or _CYRILLIC_RE.search(feedlabel)
-                    or _CYRILLIC_RE.search(contents[:300])
+                    _is_predominantly_cyrillic(title)
+                    or _is_predominantly_cyrillic(feedlabel)
+                    or _is_predominantly_cyrillic(contents[:500])
                 ):
                     continue
 
@@ -338,14 +491,19 @@ class SteamAPIClient:
             return []
 
     async def fetch_app_store_details(
-        self, client: httpx.AsyncClient, app_id: int
+        self,
+        client: httpx.AsyncClient,
+        app_id: int,
+        *,
+        retry_counter: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Fetch single-app store metadata from store.steampowered.com/api/appdetails."""
         try:
-            resp = await client.get(
+            resp = await self._get(
+                client,
                 STEAM_STORE_APPDETAILS_URL,
                 params={"appids": str(app_id), "cc": "us", "l": "en"},
-                timeout=self.timeout,
+                retry_counter=retry_counter,
             )
             resp.raise_for_status()
             payload = resp.json().get(str(app_id), {})

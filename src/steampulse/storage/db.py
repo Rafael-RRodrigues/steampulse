@@ -249,6 +249,7 @@ class SteamPulseDB:
         tag_records: list[dict[str, Any]],
         announcements: list[dict[str, Any]],
         *,
+        estimates: list[dict[str, Any]] | None = None,
         scope: str = "top_sellers",
         clear_previous_ranks: bool = True,
         run_id: str | None = None,
@@ -256,8 +257,9 @@ class SteamPulseDB:
     ) -> dict[str, Any]:
         """
         Atomically persist a catalog collection snapshot without deleting custom-tracked apps.
-        Clears stale top_seller_rank flags on older rows, upserts new games/tags/announcements/CCU,
-        and logs the run in `collection_runs` inside a single DuckDB transaction.
+        Clears stale top_seller_rank flags on older rows, refreshes tags for synced app_ids,
+        upserts games/announcements/CCU (and optional sales estimates), and logs the run
+        in `collection_runs` inside a single DuckDB transaction.
         """
         now = datetime.now(UTC).replace(tzinfo=None)
         eff_run_id = run_id or uuid4().hex[:12]
@@ -266,6 +268,7 @@ class SteamPulseDB:
         game_rows = self._build_game_rows(games, now=now, run_id=eff_run_id)
         tag_rows = self._build_tag_rows(tag_records)
         ann_rows = self._build_announcement_rows(announcements)
+        est_rows = self._build_estimate_rows(estimates, now=now) if estimates else []
         synced_app_ids = sorted({r[0] for r in game_rows})
 
         with self.connect() as conn:
@@ -297,19 +300,20 @@ class SteamPulseDB:
                             snapshots,
                         )
 
-                if synced_app_ids and tag_rows:
+                if synced_app_ids:
                     placeholders = ", ".join(["?"] * len(synced_app_ids))
                     conn.execute(
                         f"DELETE FROM game_tags WHERE app_id IN ({placeholders});",
                         synced_app_ids,
                     )
-                    conn.executemany(
-                        """
-                        INSERT OR REPLACE INTO game_tags (app_id, tag, votes, tag_share)
-                        VALUES (?, ?, ?, ?)
-                        """,
-                        tag_rows,
-                    )
+                    if tag_rows:
+                        conn.executemany(
+                            """
+                            INSERT OR REPLACE INTO game_tags (app_id, tag, votes, tag_share)
+                            VALUES (?, ?, ?, ?)
+                            """,
+                            tag_rows,
+                        )
 
                 if ann_rows:
                     conn.executemany(
@@ -320,6 +324,20 @@ class SteamPulseDB:
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         ann_rows,
+                    )
+
+                if est_rows:
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO sales_estimates (
+                            app_id, estimated_owners_p10, estimated_owners_p50, estimated_owners_p90,
+                            effective_multiplier, gross_revenue_usd, net_revenue_usd,
+                            confirmed_milestone_owners, milestone_headline,
+                            dev_update_count, dev_activity_score,
+                            estimation_method, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        est_rows,
                     )
 
                 conn.execute(
@@ -340,6 +358,7 @@ class SteamPulseDB:
             "games_stored": len(game_rows),
             "tags_stored": len(tag_rows),
             "announcements_stored": len(ann_rows),
+            "estimates_stored": len(est_rows),
         }
 
     def upsert_games(self, games: list[dict[str, Any]]) -> int:

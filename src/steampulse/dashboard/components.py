@@ -9,6 +9,8 @@ from typing import Any
 import plotly.graph_objects as go
 import streamlit as st
 
+from steampulse.config import REFUND_AND_VAT_FACTOR
+
 
 def _clean_html(raw: str) -> str:
     """Collapse indentation so Streamlit Markdown never treats HTML lines as code blocks."""
@@ -1680,7 +1682,7 @@ def render_single_game_hero_card(g_row: dict[str, Any]) -> None:
     )
 
     if gross > 0 and not is_free:
-        vat_refunds = max(0.0, gross * 0.16)
+        vat_refunds = max(0.0, gross * (1.0 - REFUND_AND_VAT_FACTOR))
         valve_cut = max(0.0, gross - net - vat_refunds)
         net_pct = round((net / gross) * 100.0, 1)
         valve_pct = round((valve_cut / gross) * 100.0, 1)

@@ -266,3 +266,70 @@ def test_simulator_returns_top_comparable_games_and_hero_bar_is_dynamic() -> Non
     assert "sp-seg-bar" in rendered[0]
     assert "width:65.0%" in rendered[0]
     assert "sp-seg-bar" not in rendered[1]
+
+
+def test_sync_catalog_clears_stale_tags_and_persists_atomic_estimates(tmp_path: Path) -> None:
+    db = SteamPulseDB(db_path=tmp_path / "atomic_tags_estimates.duckdb")
+
+    db.sync_catalog_snapshot(
+        games=[
+            {
+                "app_id": 500,
+                "name": "Tag Shift Game",
+                "release_year": 2026,
+                "price_usd": 19.99,
+                "total_reviews": 1_000,
+                "positive_reviews": 900,
+                "negative_reviews": 100,
+                "current_ccu": 200,
+            }
+        ],
+        tag_records=[{"app_id": 500, "tag": "Old Tag", "votes": 100, "tag_share": 1.0}],
+        announcements=[],
+        scope="test:seed",
+    )
+    assert db.fetch_tags_df().height == 1
+
+    # Re-sync the same app with an empty tag list + atomic sales estimate
+    stats = db.sync_catalog_snapshot(
+        games=[
+            {
+                "app_id": 500,
+                "name": "Tag Shift Game",
+                "release_year": 2026,
+                "price_usd": 19.99,
+                "total_reviews": 1_200,
+                "positive_reviews": 1_080,
+                "negative_reviews": 120,
+                "current_ccu": 250,
+            }
+        ],
+        tag_records=[],
+        announcements=[],
+        estimates=[
+            {
+                "app_id": 500,
+                "boxleiter_owners": 40_000,
+                "ccu_implied_owners": 35_000,
+                "ml_predicted_owners": 38_000,
+                "estimated_owners_p10": 25_000,
+                "estimated_owners_p50": 38_000,
+                "estimated_owners_p90": 55_000,
+                "gross_revenue_usd": 500_000.0,
+                "net_revenue_usd": 294_000.0,
+                "confidence_score": 0.72,
+                "effective_multiplier": 31.6,
+                "estimation_method": "hybrid_test",
+                "confirmed_milestone_owners": None,
+                "milestone_headline": None,
+            }
+        ],
+        scope="test:clear_tags_and_estimate",
+    )
+
+    assert stats["estimates_stored"] == 1
+    assert db.fetch_tags_df().is_empty(), "Stale tags must be cleared when synced app has no tags"
+    enriched = db.fetch_enriched_games_df()
+    assert enriched.height == 1
+    assert int(enriched["estimated_owners_p50"][0]) == 38_000
+

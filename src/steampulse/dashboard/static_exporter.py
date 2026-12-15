@@ -13,6 +13,9 @@ from steampulse.analytics.trend_analyzer import BROAD_DESCRIPTOR_TAGS, MarketTre
 from steampulse.config import (
     AVERAGE_DISCOUNT_REALIZATION,
     DEFAULT_DB_PATH,
+    PRICE_TIER_AA_MAX,
+    PRICE_TIER_INDIE_MAX,
+    PRICE_TIER_MID_MAX,
     REFUND_AND_VAT_FACTOR,
     REGIONAL_PRICING_FACTOR,
     STEAM_PLATFORM_CUT,
@@ -459,8 +462,13 @@ def build_dashboard_payload(
     anns_df = db.fetch_announcements_df()
 
     analyzer = MarketTrendAnalyzer()
-    subgenre_trends_df = analyzer.analyze_tag_trends(games_df, tags_df, min_games=2, subgenres_only=True)
-    all_trends_df = analyzer.analyze_tag_trends(games_df, tags_df, min_games=2, subgenres_only=False)
+    overview_min_games = 3 if games_df.height >= 25 else 2
+    subgenre_trends_df = analyzer.analyze_tag_trends(
+        games_df, tags_df, min_games=overview_min_games, subgenres_only=True
+    )
+    all_trends_df = analyzer.analyze_tag_trends(
+        games_df, tags_df, min_games=overview_min_games, subgenres_only=False
+    )
     synergies_df = analyzer.analyze_tag_synergies(games_df, tags_df, min_pair_count=2)
     brackets_df = analyzer.analyze_price_brackets(games_df)
 
@@ -500,6 +508,9 @@ def build_dashboard_payload(
             "steam_tier2_cut": STEAM_TIER2_CUT,
             "steam_tier3_threshold_usd": STEAM_TIER3_THRESHOLD_USD,
             "steam_tier3_cut": STEAM_TIER3_CUT,
+            "price_tier_indie_max": PRICE_TIER_INDIE_MAX,
+            "price_tier_mid_max": PRICE_TIER_MID_MAX,
+            "price_tier_aa_max": PRICE_TIER_AA_MAX,
         },
         "broad_descriptor_tags": sorted(BROAD_DESCRIPTOR_TAGS),
         "games": games_records,
@@ -1327,10 +1338,14 @@ def _render_static_html(payload_json: str) -> str:
           ["Niche Loyal", subTrends.filter(t => t.market_quadrant === "Niche & Loyal").length, "#F59E0B"],
           ["Red Ocean", subTrends.filter(t => t.market_quadrant === "Red Ocean (Crowded)").length, "#EF4444"]
         ];
+        const tierIndieMax = Number(ECON.price_tier_indie_max || 15);
+        const tierMidMax = Number(ECON.price_tier_mid_max || 30);
+        const tierAaMax = Number(ECON.price_tier_aa_max || 50);
         const priceSegs = [
-          ["AAA ($50+)", paidGames.filter(g => g.price_usd >= 50).length, "#2563EB"],
-          ["AA ($25–49)", paidGames.filter(g => g.price_usd >= 25 && g.price_usd < 50).length, "#10B981"],
-          ["Indie (<$25)", paidGames.filter(g => g.price_usd < 25).length, "#F59E0B"],
+          ["AAA ($50+)", paidGames.filter(g => g.price_usd >= tierAaMax).length, "#2563EB"],
+          ["AA ($30–49)", paidGames.filter(g => g.price_usd >= tierMidMax && g.price_usd < tierAaMax).length, "#10B981"],
+          ["Mid ($15–29)", paidGames.filter(g => g.price_usd >= tierIndieMax && g.price_usd < tierMidMax).length, "#0EA5E9"],
+          ["Indie (<$15)", paidGames.filter(g => g.price_usd < tierIndieMax).length, "#F59E0B"],
           ["Free-to-Play", GAMES.length - paidGames.length, "#8B5CF6"]
         ];
 
@@ -1441,7 +1456,7 @@ def _render_static_html(payload_json: str) -> str:
         const isFree = Boolean(g.is_free) || Number(g.price_usd || 0) <= 0;
         let segBar = "";
         if (gross > 0 && !isFree) {{
-          const vat = Math.max(0, gross * 0.16);
+          const vat = Math.max(0, gross * (1 - Number(ECON.refund_and_vat_factor || 0.84)));
           const valve = Math.max(0, gross - net - vat);
           const np = Math.round((net / gross) * 1000) / 10;
           const vp = Math.round((valve / gross) * 1000) / 10;

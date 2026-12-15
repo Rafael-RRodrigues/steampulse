@@ -36,6 +36,11 @@ STEAM_TIER2_CUT = 0.25               # Valve commission between $10M and $50M
 STEAM_TIER3_THRESHOLD_USD = 50_000_000.0
 STEAM_TIER3_CUT = 0.20               # Valve commission above $50M
 
+# Shared launch price tier boundaries (USD) used across analytics and dashboards
+PRICE_TIER_INDIE_MAX = 15.0          # Budget / Indie (< $15)
+PRICE_TIER_MID_MAX = 30.0            # Mid-Tier ($15 - $29.99)
+PRICE_TIER_AA_MAX = 50.0             # AA ($30 - $49.99); AAA is $50+
+
 # Baseline Boxleiter multipliers by release year (Estimated Owners per Review)
 BOXLEITER_YEAR_MULTIPLIERS: dict[int, float] = {
     2015: 55.0,

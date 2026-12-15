@@ -11,7 +11,7 @@ It collects live data from Steam's **Top Sellers** and official APIs (`Storefron
 1. **Asynchronous Multi-Source Steam Collector (`steampulse.collectors`)**
    - Directly queries Steam's live **Top Sellers** search endpoint (`category1=998&filter=topsellers`) and maps official tag IDs (`populartags/english`).
    - Enriches every title concurrently with:
-     - **Global All-Language Review Totals** (`store.steampowered.com/appreviews`)
+     - **Global All-Language Review Totals** (`store.steampowered.com/appreviewhistogram`)
      - **Live Concurrent Players (CCU)** (`ISteamUserStats/GetNumberOfCurrentPlayers`)
      - **Official Developer Announcements & Patch Notes** (`ISteamNews/GetNewsForApp`)
      - **Community Tag Weights & Playtime Telemetry** (`SteamSpy API`)
@@ -20,7 +20,7 @@ It collects live data from Steam's **Top Sellers** and official APIs (`Storefron
    - Classifies announcements into `milestone`, `major_update`, `patch`, `sale_event`, and `general` to compute a **Developer Activity Score (0–100)**.
 3. **Hybrid Sales & Net Revenue Estimator (`sales_estimator.py`)**
    - Combines a **Dynamic Calibrated Boxleiter Model** (adjusting review-to-owner multipliers by release year, live CCU/review intensity, median playtime retention, price tier, and dev update cadence) with a **Supervised Log-Scale `RandomForestRegressor`** anchored on confirmed sales milestones.
-   - Outputs $P_{10}, P_{50}, P_{90}$ owner intervals along with **Gross Revenue** and **Net Developer Revenue (USD)** (accounting for regional PPP pricing, average discount realization, VAT/refunds, and Valve's tiered platform cut).
+   - Outputs $P_{10}, P_{50}, P_{90}$ owner intervals along with **Gross Revenue** and **Net Developer Revenue (USD)** (accounting for regional PPP pricing, average discount realization, VAT/refunds, and Valve's marginal tiered platform cut).
 4. **Genre Saturation & Tag Synergy Analyzer (`trend_analyzer.py`)**
    - **Blue Ocean Opportunity Score (0–100)** & **Strategic Quadrants**: Classifies genres and tags into `Blue Ocean (High Opportunity)`, `Consolidated Blockbuster`, `Niche & Loyal`, or `Red Ocean (Crowded)`.
    - **Mechanic Synergy Matrix**: Computes the statistical **Synergy Lift** ($\text{Lift}(A, B) = \frac{\text{Median}(A \cap B)}{\max(\text{Median}(A), \text{Median}(B))}$) across tag pairs to uncover high-performing mechanic combinations.
@@ -34,29 +34,41 @@ It collects live data from Steam's **Top Sellers** and official APIs (`Storefron
 .
 ├── pyproject.toml
 ├── README.md
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                     # Ruff lint + pytest coverage checks
+│       └── pages.yml                  # Automated GitHub Pages build & deploy
+├── docs/
+│   └── ENGINEERING_REVIEW_AND_PLAN.md # Technical audit & phased engineering roadmap
 ├── data/
-│   └── steampulse.duckdb          # Local analytical DuckDB database
+│   └── steampulse.duckdb              # Local analytical DuckDB database
 ├── src/
 │   └── steampulse/
-│       ├── config.py              # Endpoints, paths, and economic constants
+│       ├── config.py                  # Endpoints, paths, price tiers & economic constants
 │       ├── storage/
-│       │   └── db.py              # DuckDB + Polars persistence layer
+│       │   └── db.py                  # Atomic DuckDB + Polars persistence layer
 │       ├── collectors/
-│       │   ├── steam_api.py       # Async client for Steam Store, Reviews, CCU & News
-│       │   ├── steamspy_api.py    # Async client for SteamSpy tags & playtime
-│       │   └── pipeline.py        # Concurrent collection & enrichment orchestrator
+│       │   ├── http_utils.py          # Async retry/backoff + rate limiter
+│       │   ├── steam_api.py           # Async client for Steam Store, Review Histograms, CCU & News
+│       │   ├── steamspy_api.py        # Rate-limited async client for SteamSpy tags & playtime
+│       │   └── pipeline.py            # Concurrent collection, enrichment & health observability
 │       ├── analytics/
 │       │   ├── milestone_extractor.py # NLP/Regex sales milestone & update classifier
 │       │   ├── sales_estimator.py     # Hybrid Boxleiter + ML sales/revenue estimator
 │       │   └── trend_analyzer.py      # Blue Ocean quadrants, tag synergies & simulator
-│       ├── cli.py                 # Typer + Rich command-line interface
+│       ├── cli.py                     # Typer + Rich command-line interface
 │       └── dashboard/
-│           ├── app.py             # 5-page Executive SaaS Bento Streamlit dashboard
-│           └── components.py      # SVG sparklines, donut rings, cohort cards & Steam capsule tables
+│           ├── app.py                 # 5-page Executive SaaS Bento Streamlit dashboard
+│           ├── components.py          # SVG sparklines, donut rings, cohort cards & Steam capsule tables
+│           └── static_exporter.py     # Standalone static HTML/JS dashboard exporter for GitHub Pages
 ├── .streamlit/
-│   └── config.toml                # Light executive SaaS theme configuration
+│   └── config.toml                    # Light executive SaaS theme configuration
 └── tests/
-    └── test_steampulse.py         # Automated pytest suite
+    ├── test_steampulse.py             # Core analytics, milestone & DB tests
+    ├── test_phase0_improvements.py    # Phase 0 correctness, marginal tiers & atomic sync tests
+    ├── test_static_exporter.py        # Static GitHub Pages bundle & JS parity tests
+    ├── test_collectors.py             # Mocked HTTP retry, HTML parser, rate-limiter & pipeline tests
+    └── test_cli.py                    # Typer CLI smoke & functional tests
 ```
 
 ---
@@ -109,20 +121,23 @@ GitHub Pages deployment is automated via [`.github/workflows/pages.yml`](.github
 
 > Full technical audit, architecture diagram, and sprint plan: [**`docs/ENGINEERING_REVIEW_AND_PLAN.md`**](docs/ENGINEERING_REVIEW_AND_PLAN.md)
 
-### Key Findings (Codebase Audit)
+### Current Engineering Status (`v0.2.0`)
 
-- **Silent UI Bug:** Concept Simulator reads `sim_res.get("top_comparables")` (`dashboard/app.py:855`) instead of `"top_comparable_games"` (`trend_analyzer.py:537`), hiding the comparable releases table.
-- **Data Safety & Concurrency:** `CollectionPipeline.collect_top_sellers()` wipes all tables via `reset_catalog()` across non-atomic DuckDB connections, erasing custom-tracked AppIDs; Streamlit reads are uncached on every interaction.
-- **Financial & Calendar Accuracy:** Hardcoded `2025`/`2026` dates across modules; Valve platform cut uses flat thresholds instead of marginal tiers (30% ≤ \$10M, 25% \$10M–\$50M, 20% > \$50M); DLC detection uses title substrings instead of persisted store `is_dlc`.
-- **ML & Statistical Rigor:** `HybridSalesEstimator` fits `RandomForestRegressor` in-sample on heuristic targets (target circularity) with no cross-validation; Concept Simulator inherits top-seller survivorship bias.
-- **Collector Resilience:** Zero structured logging, no HTTP retry/backoff for `429`/`5xx`, 7 blind `except Exception` swallows, SteamSpy burst rate above 1 req/s, and regex HTML parsing.
-- **Maintainability & QA:** Monolithic UI modules (`components.py` at 1,807 LOC, `app.py` at 869 LOC), 48 `ruff` findings, unpinned dependencies, 4 tests covering ~5.3k LOC, and no GitHub Actions CI.
+- **Completed in `v0.1.0` & `v0.2.0`:**
+  - Fixed Concept Simulator comparable-games key mismatch, replaced destructive `reset_catalog()` with atomic `sync_catalog_snapshot()` + `collection_runs`, removed hardcoded calendar years, implemented continuous marginal Valve revenue tiers, and persisted `is_dlc` in DuckDB.
+  - Added resilient HTTP retry/backoff (`429 Retry-After`, `5xx`, timeouts), smooth `AsyncRateLimiter` (~1 req/s) for SteamSpy, structured stdlib `HTMLParser` for Top Sellers markup, proportional Cyrillic filtering, and per-run collector health telemetry.
+  - Unified launch price tiers (`<$15`, `$15–29`, `$30–49`, `$50+`, `F2P`), overview `min_games`, and VAT/refund calculations across analytics, Streamlit, and the static GitHub Pages dashboard.
+  - Configured `ruff` (0 lint findings), GitHub Actions CI (`main` + `development`), automated GitHub Pages deployment, and expanded `pytest` coverage across collectors, CLI, storage, analytics, and static export.
+- **Open Priorities (Next Sprints):**
+  - **ML & Statistical Rigor:** Cross-validated residual calibration on verified milestones and survivorship-bias controls for the Concept Simulator.
+  - **Analytics Surface:** Expose `ccu_snapshots` historical series and `analyze_yearly_trends()` in CLI and Dashboard.
+  - **UI Modularization & Typing:** Split monolithic `components.py` / `app.py` into focused modules + external stylesheet, add lockfile pinning and `mypy`.
 
 ### Phased Engineering Plan
 
 - [x] **Phase 0 — Critical Bugs & Data Safety (P0):** Fix simulator key mismatch, replace `reset_catalog()` with atomic run-based upserts, remove hardcoded years, implement marginal Valve tiers, and persist `is_dlc`.
-- [ ] **Phase 1 — Collector Resilience & Observability (P1):** Add structured logging, HTTP retries/backoff + SteamSpy token-bucket rate limiter, real HTML parser (`selectolax`/`bs4`), and Pydantic response validation.
+- [x] **Phase 1 — Collector Resilience & Observability (P1):** Add structured logging & per-run health metrics, HTTP retries/backoff + SteamSpy async rate limiter, structured HTML parser, and proportional Cyrillic filtering.
 - [ ] **Phase 2 — ML Calibration & Analytics Depth (P1):** Switch to cross-validated residual calibration on verified milestones, address simulator survivorship bias, ~~cache Streamlit DuckDB reads~~ *(done)*, and surface `ccu_snapshots` & `analyze_yearly_trends()`.
 - [ ] **Phase 3 — UI Modularization (P2):** Split `components.py` into external CSS + focused component modules (`cards`, `tables`, `charts`) and split `app.py` into per-page modules; ~~clean up `commit-and-push`~~ *(removed)*.
-- [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + `uv.lock`, ~~configure `ruff` (48 findings fixed) & add `.github/workflows/ci.yml`~~ *(done)*, add `mypy`, and expand `pytest` with `respx`/`CliRunner`/`AppTest`.
+- [ ] **Phase 4 — Testing, Lockfile & CI/CD (P1–P2):** Pin dependency bounds + lockfile, ~~configure `ruff` & add `.github/workflows/ci.yml`~~ *(done)*, add `mypy`, ~~add mocked HTTP collector & CLI `CliRunner` tests~~ *(done)*, and add Streamlit `AppTest` smoke tests.
 

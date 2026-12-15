@@ -11,6 +11,11 @@ import streamlit as st
 
 from steampulse.analytics.trend_analyzer import MarketTrendAnalyzer
 from steampulse.collectors.pipeline import CollectionPipeline
+from steampulse.config import (
+    PRICE_TIER_AA_MAX,
+    PRICE_TIER_INDIE_MAX,
+    PRICE_TIER_MID_MAX,
+)
 from steampulse.dashboard.components import (
     _short_price_tier_label,
     apply_executive_plotly_theme,
@@ -93,16 +98,26 @@ def _compute_donut_segments(
 
     p_f2p = games_df.filter(pl.col("is_free") | (pl.col("price_usd") <= 0)).height
     p_indie = games_df.filter(
-        (~pl.col("is_free")) & (pl.col("price_usd") > 0) & (pl.col("price_usd") < 25)
+        (~pl.col("is_free")) & (pl.col("price_usd") > 0) & (pl.col("price_usd") < PRICE_TIER_INDIE_MAX)
+    ).height
+    p_mid = games_df.filter(
+        (~pl.col("is_free"))
+        & (pl.col("price_usd") >= PRICE_TIER_INDIE_MAX)
+        & (pl.col("price_usd") < PRICE_TIER_MID_MAX)
     ).height
     p_aa = games_df.filter(
-        (~pl.col("is_free")) & (pl.col("price_usd") >= 25) & (pl.col("price_usd") < 50)
+        (~pl.col("is_free"))
+        & (pl.col("price_usd") >= PRICE_TIER_MID_MAX)
+        & (pl.col("price_usd") < PRICE_TIER_AA_MAX)
     ).height
-    p_aaa = games_df.filter((~pl.col("is_free")) & (pl.col("price_usd") >= 50)).height
+    p_aaa = games_df.filter(
+        (~pl.col("is_free")) & (pl.col("price_usd") >= PRICE_TIER_AA_MAX)
+    ).height
     price_segments = [
         ("AAA ($50+)", p_aaa, "#2563EB"),
-        ("AA ($25–49)", p_aa, "#10B981"),
-        ("Indie (<$25)", p_indie, "#F59E0B"),
+        ("AA ($30–49)", p_aa, "#10B981"),
+        ("Mid ($15–29)", p_mid, "#0EA5E9"),
+        ("Indie (<$15)", p_indie, "#F59E0B"),
         ("Free-to-Play", p_f2p, "#8B5CF6"),
     ]
     return sentiment_segments, quadrant_segments, price_segments

@@ -74,7 +74,9 @@ def collect_cmd(
         f"Games: [bold]{summary['games_collected']}[/bold] | "
         f"Tag Links: [bold]{summary['tags_stored']}[/bold] | "
         f"Dev Announcements: [bold]{summary['announcements_analyzed']}[/bold] | "
-        f"Sales Estimates: [bold]{summary['sales_estimates_computed']}[/bold]\n"
+        f"Sales Estimates: [bold]{summary['sales_estimates_computed']}[/bold] | "
+        f"Retries: [bold]{summary.get('retries', 0)}[/bold] | "
+        f"SteamSpy Misses: [bold]{summary.get('steamspy_misses', 0)}[/bold]\n"
     )
 
 

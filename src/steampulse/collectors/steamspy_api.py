@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from steampulse.collectors.http_utils import AsyncRateLimiter, request_with_retry
 from steampulse.config import STEAMSPY_API_URL
 
 logger = logging.getLogger(__name__)
@@ -30,18 +31,39 @@ def _parse_owners_midpoint(owners_str: str) -> int | None:
 class SteamSpyClient:
     """Async client for fetching community tag weights, review totals, and playtime telemetry from SteamSpy."""
 
-    def __init__(self, timeout: float = 12.0) -> None:
+    def __init__(
+        self,
+        timeout: float = 12.0,
+        rate_limiter: AsyncRateLimiter | None = None,
+        max_retries: int = 3,
+        base_backoff: float = 0.5,
+    ) -> None:
         self.timeout = timeout
+        self.rate_limiter = (
+            rate_limiter if rate_limiter is not None else AsyncRateLimiter(min_interval=1.05)
+        )
+        self.max_retries = max_retries
+        self.base_backoff = base_backoff
 
     async def fetch_app_details(
-        self, client: httpx.AsyncClient, app_id: int
+        self,
+        client: httpx.AsyncClient,
+        app_id: int,
+        *,
+        retry_counter: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Fetch SteamSpy appdetails record for a given Steam AppID."""
         try:
-            resp = await client.get(
+            await self.rate_limiter.acquire()
+            resp = await request_with_retry(
+                client,
+                "GET",
                 STEAMSPY_API_URL,
                 params={"request": "appdetails", "appid": str(app_id)},
                 timeout=self.timeout,
+                max_retries=self.max_retries,
+                base_backoff=self.base_backoff,
+                retry_counter=retry_counter,
             )
             resp.raise_for_status()
             data = resp.json()

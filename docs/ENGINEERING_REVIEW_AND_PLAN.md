@@ -29,11 +29,11 @@
   - [x] Replace hardcoded `2026` / `2025` year constants with dynamic `datetime.now(UTC).year` (injectable for deterministic tests).
   - [x] Implement true **marginal** Valve platform revenue tiers (30% ≤ \$10M, 25% \$10M–\$50M, 20% > \$50M) and dynamic revenue-bar widths in the Game Inspector.
   - [x] Persist `is_dlc` in DuckDB instead of brittle title substring matching (`"erdtree"`, `"dlc"`, `"expansion"`).
-- [ ] **Phase 1 — Collector Resilience & Observability (P1)**
-  - [x] Add structured `logging` across collectors and remove blind `except Exception` swallows *(initial logging added in Sprint 1; per-run health metrics next)*.
-  - [ ] Add HTTP retry with exponential backoff + jitter (`tenacity` or custom `httpx` transport) respecting `429 Retry-After` and SteamSpy's ~1 req/sec rate limit.
-  - [ ] Replace regex HTML splitting in `SteamAPIClient.fetch_top_sellers()` with a real HTML parser (`selectolax` or `beautifulsoup4`) and `pydantic` response schemas.
-  - [ ] Narrow Cyrillic/language filtering in `ISteamNews` so multilingual English patch notes aren't dropped.
+- [x] **Phase 1 — Collector Resilience & Observability (P1)**
+  - [x] Add structured `logging` across collectors, remove blind `except Exception` swallows, and track per-run health metrics (`retries`, `steamspy_misses`, `ccu_misses`, `review_histogram_misses`).
+  - [x] Add HTTP retry with exponential backoff + jitter (`collectors/http_utils.py`) respecting `429 Retry-After` and SteamSpy's ~1 req/sec `AsyncRateLimiter`.
+  - [x] Replace regex HTML splitting in `SteamAPIClient.fetch_top_sellers()` with a structured `HTMLParser` (`_SteamSearchResultParser`).
+  - [x] Narrow Cyrillic/language filtering in `ISteamNews` to a proportional threshold (>25%) so multilingual English patch notes aren't dropped.
 - [ ] **Phase 2 — Data Modeling, ML Calibration & Bias Control (P1)**
   - [ ] Fix ML target circularity & leakage: train only on verified milestone ground-truths (or residual multiplier calibration) with k-fold cross-validation and logged MAE/MAPE/RMSLE metrics.
   - [ ] Address Top-Seller survivorship bias in `simulate_new_game()` by sampling a broader stratified Steam catalog (or explicitly labeling "Top-Seller Cohort" vs "All-Steam" baselines).
@@ -47,8 +47,9 @@
 - [ ] **Phase 4 — Testing, Dependency Pinning & CI/CD (P1–P2)**
   - [ ] Add a lockfile (`uv.lock`), pin compatible version ranges in `pyproject.toml`, and configure `[tool.mypy]`.
   - [x] Configure `[tool.ruff]`, resolve all 48 existing `ruff` findings, and enforce zero lint errors in CI.
-  - [ ] Expand `pytest` suite with mocked HTTP collector tests (`respx`), CLI `CliRunner` tests, and Streamlit `AppTest` smoke tests *(Phase 0 unit/regression tests added in `tests/test_phase0_improvements.py`)*.
-  - [x] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `ruff` and `pytest` with coverage reporting on every push and PR.
+  - [x] Expand `pytest` suite with mocked HTTP collector tests (`tests/test_collectors.py`), CLI `CliRunner` tests (`tests/test_cli.py`), and static exporter tests (`tests/test_static_exporter.py`).
+  - [ ] Add Streamlit `AppTest` smoke tests for dashboard pages.
+  - [x] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `ruff` and `pytest` with coverage reporting on every push (`main`, `development`) and PR.
 
 ---
 

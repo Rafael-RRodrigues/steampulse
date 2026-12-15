@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -14,6 +15,8 @@ from steampulse.collectors.steam_api import SteamAPIClient
 from steampulse.collectors.steamspy_api import SteamSpyClient
 from steampulse.config import BENCHMARK_MILESTONE_APP_IDS
 from steampulse.storage.db import SteamPulseDB
+
+logger = logging.getLogger(__name__)
 
 
 def _estimate_fallback_playtime_mins(
@@ -50,11 +53,29 @@ def _estimate_fallback_playtime_mins(
 class CollectionPipeline:
     """Orchestrates high-confidence live collection of Steam Top Sellers, Benchmark Titles, Reviews, CCU, News, and Tags."""
 
-    def __init__(self, db: SteamPulseDB | None = None) -> None:
+    def __init__(
+        self,
+        db: SteamPulseDB | None = None,
+        *,
+        steam_client: SteamAPIClient | None = None,
+        steamspy_client: SteamSpyClient | None = None,
+        estimator: HybridSalesEstimator | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.db = db or SteamPulseDB()
-        self.steam_client = SteamAPIClient()
-        self.steamspy_client = SteamSpyClient()
-        self.estimator = HybridSalesEstimator()
+        self.steam_client = steam_client or SteamAPIClient()
+        self.steamspy_client = steamspy_client or SteamSpyClient()
+        self.estimator = estimator or HybridSalesEstimator()
+        self.http_transport = http_transport
+
+    def _build_http_client(self) -> httpx.AsyncClient:
+        kwargs: dict[str, Any] = {
+            "headers": self.steam_client.headers,
+            "follow_redirects": True,
+        }
+        if self.http_transport is not None:
+            kwargs["transport"] = self.http_transport
+        return httpx.AsyncClient(**kwargs)
 
     async def _enrich_single_game(
         self,
@@ -62,24 +83,38 @@ class CollectionPipeline:
         sem_steam: asyncio.Semaphore,
         sem_spy: asyncio.Semaphore,
         game: dict[str, Any],
+        health: dict[str, int] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
         """Concurrently enrich a game with verified review histograms, live CCU, 100-post dev news, and SteamSpy telemetry."""
         app_id = int(game["app_id"])
         is_dlc = bool(game.get("is_dlc", False))
 
         async with sem_steam:
-            hist_task = self.steam_client.fetch_review_histogram(client, app_id)
-            ccu_task = self.steam_client.fetch_current_ccu(client, app_id)
+            hist_task = self.steam_client.fetch_review_histogram(
+                client, app_id, retry_counter=health
+            )
+            ccu_task = self.steam_client.fetch_current_ccu(
+                client, app_id, retry_counter=health
+            )
             news_task = self.steam_client.fetch_dev_announcements(
-                client, app_id, max_keep=15, is_dlc=is_dlc
+                client, app_id, max_keep=15, is_dlc=is_dlc, retry_counter=health
             )
             hist_reviews, live_ccu, announcements = await asyncio.gather(
                 hist_task, ccu_task, news_task
             )
 
         async with sem_spy:
-            spy_data = await self.steamspy_client.fetch_app_details(client, app_id)
-            await asyncio.sleep(0.12)
+            spy_data = await self.steamspy_client.fetch_app_details(
+                client, app_id, retry_counter=health
+            )
+
+        if health is not None:
+            if not hist_reviews:
+                health["review_histogram_misses"] = health.get("review_histogram_misses", 0) + 1
+            if live_ccu <= 0:
+                health["ccu_misses"] = health.get("ccu_misses", 0) + 1
+            if not spy_data:
+                health["steamspy_misses"] = health.get("steamspy_misses", 0) + 1
 
         enriched = dict(game)
         enriched["is_dlc"] = is_dlc
@@ -183,19 +218,27 @@ class CollectionPipeline:
         """
         started_at = datetime.now(UTC).replace(tzinfo=None)
         sem_steam = asyncio.Semaphore(14)
-        sem_spy = asyncio.Semaphore(4)
+        sem_spy = asyncio.Semaphore(2)
+        health: dict[str, int] = {
+            "retries": 0,
+            "steamspy_misses": 0,
+            "ccu_misses": 0,
+            "review_histogram_misses": 0,
+        }
 
-        async with httpx.AsyncClient(
-            headers=self.steam_client.headers, follow_redirects=True
-        ) as client:
-            base_games = await self.steam_client.fetch_top_sellers(client, limit=limit)
+        async with self._build_http_client() as client:
+            base_games = await self.steam_client.fetch_top_sellers(
+                client, limit=limit, retry_counter=health
+            )
             seen_ids = {int(g["app_id"]) for g in base_games}
 
             # Ensure benchmark titles & expansions with major milestone announcements are included
             if include_benchmarks:
                 for b_id in BENCHMARK_MILESTONE_APP_IDS:
                     if b_id not in seen_ids:
-                        meta = await self.steam_client.fetch_app_store_details(client, b_id)
+                        meta = await self.steam_client.fetch_app_store_details(
+                            client, b_id, retry_counter=health
+                        )
                         if meta:
                             seen_ids.add(b_id)
                             base_games.append(
@@ -225,7 +268,11 @@ class CollectionPipeline:
                                         for t in meta["genres"].split(",")
                                         if t.strip()
                                     ]
-                                    + (["Souls-like", "Action RPG"] if "elden ring" in meta["name"].lower() else []),
+                                    + (
+                                        ["Souls-like", "Action RPG"]
+                                        if "elden ring" in meta["name"].lower()
+                                        else []
+                                    ),
                                     "is_dlc": bool(meta.get("is_dlc", False)),
                                     "data_source": "milestone_benchmark",
                                 }
@@ -240,7 +287,7 @@ class CollectionPipeline:
             async def _worker(g: dict[str, Any]) -> None:
                 nonlocal completed
                 eg, tags, anns = await self._enrich_single_game(
-                    client, sem_steam, sem_spy, g
+                    client, sem_steam, sem_spy, g, health=health
                 )
                 enriched_games.append(eg)
                 all_tags.extend(tags)
@@ -267,23 +314,47 @@ class CollectionPipeline:
         estimates = self.estimator.estimate_catalog(games_df, anns_df)
         n_est = self.db.upsert_sales_estimates(estimates)
 
-        return {
+        summary = {
             "games_collected": int(sync_stats["games_stored"]),
             "tags_stored": int(sync_stats["tags_stored"]),
             "announcements_analyzed": int(sync_stats["announcements_stored"]),
             "sales_estimates_computed": n_est,
+            "retries": int(health["retries"]),
+            "steamspy_misses": int(health["steamspy_misses"]),
+            "ccu_misses": int(health["ccu_misses"]),
+            "review_histogram_misses": int(health["review_histogram_misses"]),
         }
+        logger.info(
+            "Collection run finished scope=top_sellers:%d games=%d tags=%d announcements=%d "
+            "estimates=%d retries=%d steamspy_misses=%d ccu_misses=%d review_histogram_misses=%d",
+            limit,
+            summary["games_collected"],
+            summary["tags_stored"],
+            summary["announcements_analyzed"],
+            summary["sales_estimates_computed"],
+            summary["retries"],
+            summary["steamspy_misses"],
+            summary["ccu_misses"],
+            summary["review_histogram_misses"],
+        )
+        return summary
 
     async def collect_single_app(self, app_id: int) -> dict[str, Any] | None:
         """Fetch, enrich, and estimate sales for an arbitrary Steam AppID on demand."""
         started_at = datetime.now(UTC).replace(tzinfo=None)
         sem_steam = asyncio.Semaphore(5)
         sem_spy = asyncio.Semaphore(2)
+        health: dict[str, int] = {
+            "retries": 0,
+            "steamspy_misses": 0,
+            "ccu_misses": 0,
+            "review_histogram_misses": 0,
+        }
 
-        async with httpx.AsyncClient(
-            headers=self.steam_client.headers, follow_redirects=True
-        ) as client:
-            store_meta = await self.steam_client.fetch_app_store_details(client, app_id)
+        async with self._build_http_client() as client:
+            store_meta = await self.steam_client.fetch_app_store_details(
+                client, app_id, retry_counter=health
+            )
             if not store_meta:
                 return None
 
@@ -316,7 +387,7 @@ class CollectionPipeline:
             }
 
             eg, tags, anns = await self._enrich_single_game(
-                client, sem_steam, sem_spy, base_game
+                client, sem_steam, sem_spy, base_game, health=health
             )
 
         self.db.sync_catalog_snapshot(
@@ -332,4 +403,14 @@ class CollectionPipeline:
         anns_df = self.db.fetch_announcements_df()
         estimates = self.estimator.estimate_catalog(games_df, anns_df)
         self.db.upsert_sales_estimates(estimates)
+        logger.info(
+            "Single-app collection finished app_id=%d name=%s retries=%d steamspy_misses=%d "
+            "ccu_misses=%d review_histogram_misses=%d",
+            app_id,
+            eg["name"],
+            health["retries"],
+            health["steamspy_misses"],
+            health["ccu_misses"],
+            health["review_histogram_misses"],
+        )
         return eg

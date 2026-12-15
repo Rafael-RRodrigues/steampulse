@@ -9,7 +9,12 @@ import numpy as np
 import polars as pl
 
 from steampulse.analytics.sales_estimator import HybridSalesEstimator
-from steampulse.config import current_year
+from steampulse.config import (
+    PRICE_TIER_AA_MAX,
+    PRICE_TIER_INDIE_MAX,
+    PRICE_TIER_MID_MAX,
+    current_year,
+)
 
 
 class SimulationResult(TypedDict, total=False):
@@ -320,11 +325,11 @@ class MarketTrendAnalyzer:
         with_bracket = enriched_games_df.with_columns(
             pl.when(pl.col("is_free") | (pl.col("price_usd") <= 0.0))
             .then(pl.lit("1. Free-to-Play ($0)"))
-            .when(pl.col("price_usd") < 15.0)
+            .when(pl.col("price_usd") < PRICE_TIER_INDIE_MAX)
             .then(pl.lit("2. Indie / Budget (<$15)"))
-            .when(pl.col("price_usd") < 30.0)
+            .when(pl.col("price_usd") < PRICE_TIER_MID_MAX)
             .then(pl.lit("3. Mid-Tier ($15–$29.99)"))
-            .when(pl.col("price_usd") < 50.0)
+            .when(pl.col("price_usd") < PRICE_TIER_AA_MAX)
             .then(pl.lit("4. AA Tier ($30–$49.99)"))
             .otherwise(pl.lit("5. AAA Full Price ($50+)"))
             .alias("price_bracket")
