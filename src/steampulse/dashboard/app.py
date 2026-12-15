@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-import plotly.express as px
-import plotly.graph_objects as go
 import polars as pl
 import streamlit as st
 
@@ -18,7 +16,16 @@ from steampulse.config import (
 )
 from steampulse.dashboard.components import (
     _short_price_tier_label,
-    apply_executive_plotly_theme,
+    build_calibration_comparison_chart,
+    build_ccu_baseline_chart,
+    build_ccu_history_chart,
+    build_price_distribution_chart,
+    build_quadrant_bubble_chart,
+    build_simulator_projection_chart,
+    build_single_game_ccu_chart,
+    build_synergy_chart,
+    build_top_subgenres_chart,
+    build_yearly_trajectory_chart,
     format_compact,
     inject_custom_css,
     render_bento_summary_and_donuts,
@@ -354,53 +361,12 @@ def main() -> None:
 
         c_chart1, c_chart2 = st.columns(2)
         with c_chart1:
-            paid_pd = paid_games_df.to_pandas()
-            fig_dist = px.histogram(
-                paid_pd,
-                x="price_usd",
-                nbins=20,
-                color_discrete_sequence=["#2563EB"],
-                title="Base Launch Price Distribution (Paid Top Sellers)",
-                labels={"price_usd": "Launch Price ($ USD)", "count": "Title Count"},
-            )
-            fig_dist.update_traces(marker_line_color="#FFFFFF", marker_line_width=1.2)
-            st.plotly_chart(
-                apply_executive_plotly_theme(fig_dist, height=370, show_legend_bottom=True),
-                use_container_width=True,
-            )
+            st.plotly_chart(build_price_distribution_chart(paid_games_df), use_container_width=True)
 
         with c_chart2:
             if not trends_df.is_empty():
-                top_sub_pd = (
-                    trends_df.sort("median_net_revenue_usd", descending=True)
-                    .head(10)
-                    .to_pandas()
-                    .sort_values("median_net_revenue_usd", ascending=True)
-                )
-                quad_colors = {
-                    "Blue Ocean (High Opportunity)": "#10B981",
-                    "Consolidated Blockbuster": "#2563EB",
-                    "Niche & Loyal": "#F59E0B",
-                    "Red Ocean (Crowded)": "#EF4444",
-                }
-                fig_top_sub = px.bar(
-                    top_sub_pd,
-                    x="median_net_revenue_usd",
-                    y="tag",
-                    color="market_quadrant",
-                    color_discrete_map=quad_colors,
-                    orientation="h",
-                    title="Top 10 Subgenres by Median Net Revenue ($ USD)",
-                    labels={
-                        "median_net_revenue_usd": "Median Net Revenue ($ USD)",
-                        "tag": "",
-                        "market_quadrant": "",
-                    },
-                )
-                fig_top_sub.update_yaxes(categoryorder="total ascending")
-                fig_top_sub.update_xaxes(tickprefix="$", tickangle=0)
                 st.plotly_chart(
-                    apply_executive_plotly_theme(fig_top_sub, height=370, show_legend_bottom=True),
+                    build_top_subgenres_chart(trends_df, limit=10, height=370, show_legend=True),
                     use_container_width=True,
                 )
 
@@ -413,45 +379,14 @@ def main() -> None:
             with col_ccu_chart:
                 top_ccu_ids = ccu_velocity_df.head(6)["app_id"].to_list()
                 if max_snaps >= 2 and not ccu_snapshots_df.is_empty():
-                    hist_pd = ccu_snapshots_df.filter(pl.col("app_id").is_in(top_ccu_ids)).to_pandas()
-                    fig_ccu_hist = px.line(
-                        hist_pd,
-                        x="captured_at",
-                        y="ccu",
-                        color="name",
-                        markers=True,
-                        title="Live CCU Historical Trajectory (ccu_snapshots)",
-                        labels={"captured_at": "Snapshot UTC", "ccu": "Concurrent Players", "name": ""},
-                    )
-                    fig_ccu_hist.update_traces(line={"width": 2.4}, marker={"size": 6})
                     st.plotly_chart(
-                        apply_executive_plotly_theme(
-                            fig_ccu_hist, height=380, show_legend_bottom=True
-                        ),
+                        build_ccu_history_chart(ccu_snapshots_df, top_ccu_ids),
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )
                 else:
-                    base_pd = (
-                        ccu_velocity_df.sort("latest_ccu", descending=True)
-                        .head(8)
-                        .to_pandas()
-                        .sort_values("latest_ccu", ascending=True)
-                    )
-                    fig_ccu_base = px.bar(
-                        base_pd,
-                        x="latest_ccu",
-                        y="name",
-                        orientation="h",
-                        color_discrete_sequence=["#2563EB"],
-                        title="Latest CCU Snapshot Baseline (Run Syncs to Track 7d/30d Velocity)",
-                        labels={"latest_ccu": "Live Concurrent Players", "name": ""},
-                    )
-                    fig_ccu_base.update_yaxes(categoryorder="total ascending")
                     st.plotly_chart(
-                        apply_executive_plotly_theme(
-                            fig_ccu_base, height=380, show_legend_bottom=False
-                        ),
+                        build_ccu_baseline_chart(ccu_velocity_df, limit=8),
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )
@@ -499,39 +434,8 @@ def main() -> None:
             .tail(14)
         )
         if not calibrated_df.is_empty():
-            cal_pd = calibrated_df.to_pandas()
-            cal_pd["short_name"] = cal_pd["name"].apply(
-                lambda s: (str(s)[:28] + "…") if len(str(s)) > 29 else str(s)
-            )
-            fig_cal = go.Figure()
-            fig_cal.add_trace(
-                go.Bar(
-                    y=cal_pd["short_name"],
-                    x=cal_pd["confirmed_milestone_owners"],
-                    name="Official Announced Milestone",
-                    orientation="h",
-                    marker_color="#2563EB",
-                )
-            )
-            fig_cal.add_trace(
-                go.Bar(
-                    y=cal_pd["short_name"],
-                    x=cal_pd["estimated_owners_p50"],
-                    name="SteamPulse Hybrid Estimate (P50)",
-                    orientation="h",
-                    marker_color="#10B981",
-                )
-            )
-            fig_cal.update_layout(
-                title="Model Calibration vs. Official Developer Announcements (Log Scale)",
-                barmode="group",
-                xaxis_type="log",
-                xaxis_title="Confirmed Copies / Players (Log Scale)",
-                yaxis_title="",
-            )
-            fig_cal.update_xaxes(dtick=1, minor={"showgrid": False})
             st.plotly_chart(
-                apply_executive_plotly_theme(fig_cal, height=480, show_legend_bottom=True),
+                build_calibration_comparison_chart(calibrated_df),
                 use_container_width=True,
             )
 
@@ -642,30 +546,9 @@ def main() -> None:
             game_ccu = ccu_snapshots_df.filter(pl.col("app_id") == sel_appid)
             if game_ccu.height >= 2:
                 vel_match = ccu_velocity_df.filter(pl.col("app_id") == sel_appid)
-                subtitle_parts: list[str] = []
-                if not vel_match.is_empty():
-                    vr = vel_match.to_dicts()[0]
-                    if vr.get("momentum_7d_pct") is not None:
-                        subtitle_parts.append(f"7d: {float(vr['momentum_7d_pct']):+.1f}%")
-                    if vr.get("momentum_30d_pct") is not None:
-                        subtitle_parts.append(f"30d: {float(vr['momentum_30d_pct']):+.1f}%")
-                    if vr.get("ccu_velocity_per_day") is not None:
-                        subtitle_parts.append(
-                            f"Velocity: {float(vr['ccu_velocity_per_day']):+,.1f} CCU/day"
-                        )
-                vel_suffix = f" ({' • '.join(subtitle_parts)})" if subtitle_parts else ""
-                fig_game_ccu = px.area(
-                    game_ccu.to_pandas(),
-                    x="captured_at",
-                    y="ccu",
-                    markers=True,
-                    title=f"Live CCU Snapshot History — {g_row['name']}{vel_suffix}",
-                    labels={"captured_at": "Snapshot UTC", "ccu": "Concurrent Players"},
-                    color_discrete_sequence=["#2563EB"],
-                )
-                fig_game_ccu.update_traces(line={"width": 2.4}, fillcolor="rgba(37, 99, 235, 0.12)")
+                vel_row = vel_match.to_dicts()[0] if not vel_match.is_empty() else None
                 st.plotly_chart(
-                    apply_executive_plotly_theme(fig_game_ccu, height=280, show_legend_bottom=False),
+                    build_single_game_ccu_chart(game_ccu, str(g_row["name"]), velocity_row=vel_row),
                     use_container_width=True,
                     config={"displayModeBar": False},
                 )
@@ -722,79 +605,18 @@ def main() -> None:
         if sub_trends_df.is_empty():
             st.info("Not enough subgenres match the current filter.")
         else:
-            trends_pd = sub_trends_df.to_pandas()
-            # Label only the top 5 highest-revenue subgenres so bubbles never pile up
-            top_label_tags = set(
-                trends_pd.sort_values("median_net_revenue_usd", ascending=False)
-                .head(5)["tag"]
-                .tolist()
-            )
-            trends_pd["chart_label"] = trends_pd["tag"].apply(
-                lambda t: t if t in top_label_tags else ""
-            )
-
-            quad_colors = {
-                "Blue Ocean (High Opportunity)": "#10B981",
-                "Consolidated Blockbuster": "#2563EB",
-                "Niche & Loyal": "#F59E0B",
-                "Red Ocean (Crowded)": "#EF4444",
-            }
-
-            fig_quad = px.scatter(
-                trends_pd,
-                x="game_count",
-                y="median_owners",
-                size="median_net_revenue_usd",
-                color="market_quadrant",
-                color_discrete_map=quad_colors,
-                hover_name="tag",
-                text="chart_label",
-                log_y=True,
-                size_max=40,
-                title="Subgenre Supply vs. Median Sales (Hover Any Bubble for Details)",
-                labels={
-                    "game_count": "Top-Selling Titles (Supply)",
-                    "median_owners": "Median Owners — P50 (Log)",
-                    "market_quadrant": "",
-                },
-            )
-            med_x = float(trends_pd["game_count"].median())
-            med_y = float(trends_pd["median_owners"].median())
-            fig_quad.add_vline(x=med_x, line_dash="dot", line_color="#94A3B8")
-            fig_quad.add_hline(y=med_y, line_dash="dot", line_color="#94A3B8")
-            fig_quad.update_traces(
-                textposition="top center",
-                textfont={"size": 10, "color": "#0F172A"},
-                marker={"line": {"width": 1.4, "color": "#FFFFFF"}},
-            )
             st.plotly_chart(
-                apply_executive_plotly_theme(fig_quad, height=480, show_legend_bottom=True),
+                build_quadrant_bubble_chart(sub_trends_df),
                 use_container_width=True,
                 config={"displayModeBar": False},
             )
 
             bc1, bc2 = st.columns(2)
             with bc1:
-                top_rev = (
-                    trends_pd.sort_values("median_net_revenue_usd", ascending=False)
-                    .head(12)
-                    .sort_values("median_net_revenue_usd", ascending=True)
-                )
-                fig_rev = px.bar(
-                    top_rev,
-                    x="median_net_revenue_usd",
-                    y="tag",
-                    color="market_quadrant",
-                    color_discrete_map=quad_colors,
-                    orientation="h",
-                    title="Top 12 Subgenres by Median Net Revenue",
-                    labels={"median_net_revenue_usd": "Median Net Revenue ($)", "tag": ""},
-                )
-                fig_rev.update_yaxes(categoryorder="total ascending")
-                fig_rev.update_xaxes(tickprefix="$", tickangle=0, nticks=4)
-                fig_rev.update_layout(showlegend=False)
                 st.plotly_chart(
-                    apply_executive_plotly_theme(fig_rev, height=440, show_legend_bottom=True),
+                    build_top_subgenres_chart(
+                        sub_trends_df, limit=12, height=440, show_legend=False
+                    ),
                     use_container_width=True,
                     config={"displayModeBar": False},
                 )
@@ -804,40 +626,8 @@ def main() -> None:
                     games_df, tags_df, min_pair_count=max(2, int(min_games_slider) - 1)
                 )
                 if not synergy_df.is_empty():
-                    syn_pd = (
-                        synergy_df.to_pandas()
-                        .head(12)
-                        .sort_values("synergy_lift", ascending=True)
-                    )
-                    syn_pd["short_pair"] = syn_pd["pair_label"].apply(
-                        lambda s: (str(s)[:24] + "…") if len(str(s)) > 25 else str(s)
-                    )
-                    fig_syn = px.bar(
-                        syn_pd,
-                        x="synergy_lift",
-                        y="short_pair",
-                        orientation="h",
-                        color="pair_median_net_revenue_usd",
-                        color_continuous_scale="Blues",
-                        hover_data={
-                            "short_pair": False,
-                            "pair_label": True,
-                            "co_occurrence_count": True,
-                            "pair_median_owners": ":,",
-                            "top_example_games": True,
-                        },
-                        title="Top 12 Mechanic Combinations by Synergy",
-                        labels={
-                            "synergy_lift": "Sales Multiplier Lift (x)",
-                            "short_pair": "",
-                            "pair_median_net_revenue_usd": "Med. Rev",
-                        },
-                    )
-                    fig_syn.update_yaxes(categoryorder="total ascending")
-                    fig_syn.update_xaxes(ticksuffix="x", tickangle=0, nticks=4)
-                    fig_syn.update_layout(coloraxis_showscale=False)
                     st.plotly_chart(
-                        apply_executive_plotly_theme(fig_syn, height=440, show_legend_bottom=True),
+                        build_synergy_chart(synergy_df, limit=12),
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )
@@ -889,32 +679,10 @@ def main() -> None:
             yr_metric_col = yr_metric_map[yr_metric_lbl]
 
             if sel_yr_tags:
-                yr_plot_pd = (
-                    yearly_df.filter(pl.col("tag").is_in(sel_yr_tags))
-                    .sort(["tag", "release_year"])
-                    .to_pandas()
-                )
-                fig_yearly = px.line(
-                    yr_plot_pd,
-                    x="release_year",
-                    y=yr_metric_col,
-                    color="tag",
-                    markers=True,
-                    title=f"Subgenre Performance by Release Year — {yr_metric_lbl}",
-                    labels={
-                        "release_year": "Release Year",
-                        yr_metric_col: yr_metric_lbl,
-                        "tag": "",
-                    },
-                )
-                fig_yearly.update_traces(line={"width": 2.5}, marker={"size": 7})
-                fig_yearly.update_xaxes(dtick=1)
-                if yr_metric_col == "median_net_revenue_usd":
-                    fig_yearly.update_yaxes(tickprefix="$")
-                elif yr_metric_col == "hit_rate_100k_pct":
-                    fig_yearly.update_yaxes(ticksuffix="%")
                 st.plotly_chart(
-                    apply_executive_plotly_theme(fig_yearly, height=430, show_legend_bottom=True),
+                    build_yearly_trajectory_chart(
+                        yearly_df, sel_yr_tags, yr_metric_col, yr_metric_lbl
+                    ),
                     use_container_width=True,
                     config={"displayModeBar": False},
                 )
@@ -1031,48 +799,8 @@ def main() -> None:
 
                 col_sim_chart, col_sim_recs = st.columns([1.25, 1.0])
                 with col_sim_chart:
-                    p_df = pl.DataFrame(
-                        {
-                            "Scenario": [
-                                "P25<br>Conservative",
-                                "P50<br>Expected",
-                                "P75<br>Strong Hit",
-                                "P90<br>Breakout",
-                            ],
-                            "Net Revenue ($ USD)": [
-                                sim_res["net_revenue_p25_usd"],
-                                sim_res["net_revenue_p50_usd"],
-                                sim_res["net_revenue_p75_usd"],
-                                sim_res["net_revenue_p90_usd"],
-                            ],
-                            "Label": [
-                                format_compact(sim_res["net_revenue_p25_usd"], "$"),
-                                format_compact(sim_res["net_revenue_p50_usd"], "$"),
-                                format_compact(sim_res["net_revenue_p75_usd"], "$"),
-                                format_compact(sim_res["net_revenue_p90_usd"], "$"),
-                            ],
-                        }
-                    ).to_pandas()
-                    fig_sim = px.bar(
-                        p_df,
-                        x="Scenario",
-                        y="Net Revenue ($ USD)",
-                        text="Label",
-                        color="Scenario",
-                        color_discrete_sequence=["#94A3B8", "#2563EB", "#10B981", "#8B5CF6"],
-                        title=f"Projected Net Revenue — {sim_res.get('cohort_label', 'Top-Seller Cohort')} ({sim_res['comparable_count']} Titles)",
-                    )
-                    fig_sim.update_traces(
-                        textposition="outside",
-                        textangle=0,
-                        textfont={"size": 12, "color": "#0F172A"},
-                        cliponaxis=False,
-                    )
-                    fig_sim.update_yaxes(tickprefix="$")
-                    fig_sim.update_xaxes(tickangle=0, title_text="")
-                    fig_sim.update_layout(showlegend=False)
                     st.plotly_chart(
-                        apply_executive_plotly_theme(fig_sim, height=380, show_legend_bottom=True),
+                        build_simulator_projection_chart(sim_res),
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )

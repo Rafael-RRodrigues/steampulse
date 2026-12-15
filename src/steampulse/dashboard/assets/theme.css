@@ -1,0 +1,875 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    color: #0F172A;
+}
+
+/* Main App Canvas — Force true full-width container across all Streamlit versions */
+.stApp {
+    background-color: #F4F7FB !important;
+}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding-top: 1.25rem !important;
+    padding-bottom: 2.5rem !important;
+    padding-left: 2rem !important;
+    padding-right: 2rem !important;
+}
+
+/* Hide Streamlit default chrome & Deploy button for a clean SaaS finish */
+#MainMenu {visibility: hidden;}
+footer {visibility: hidden;}
+[data-testid="stAppDeployButton"],
+.stDeployButton {
+    display: none !important;
+}
+header[data-testid="stHeader"] {
+    background: rgba(244, 247, 251, 0.85) !important;
+    backdrop-filter: blur(8px);
+    height: 2.6rem !important;
+}
+
+/* Wrap every Plotly chart cleanly in a white Bento card */
+div[data-testid="stPlotlyChart"] {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 12px 14px 6px 14px;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+    margin-bottom: 16px;
+    overflow: hidden;
+}
+
+/* Crisp white styling for native Streamlit filter widgets on light canvas */
+div[data-testid="stSelectbox"] > div > div,
+div[data-testid="stTextInput"] > div > div,
+div[data-testid="stMultiSelect"] > div > div {
+    background-color: #FFFFFF !important;
+    border-radius: 10px !important;
+    border-color: #DCE3EE !important;
+}
+
+/* =========================================================================
+   DARK CHARCOAL SIDEBAR (RelationHub & Pepper CRM Style)
+   ========================================================================= */
+section[data-testid="stSidebar"] {
+    background-color: #141619 !important;
+    border-right: 1px solid #23272F !important;
+    min-width: 256px !important;
+    max-width: 280px !important;
+}
+section[data-testid="stSidebar"] * {
+    color: #E2E8F0 !important;
+}
+section[data-testid="stSidebar"] .stCaption,
+section[data-testid="stSidebar"] small {
+    color: #94A3B8 !important;
+    letter-spacing: 0.06em !important;
+    font-weight: 700 !important;
+    font-size: 0.70rem !important;
+}
+section[data-testid="stSidebar"] hr {
+    border-color: rgba(148, 163, 184, 0.16) !important;
+    margin: 14px 0 !important;
+}
+
+/* Sidebar Radio Navigation styled as sleek SaaS menu items (hide native radio circles) */
+section[data-testid="stSidebar"] div[role="radiogroup"] {
+    gap: 6px !important;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] > label {
+    background: rgba(255, 255, 255, 0.03) !important;
+    border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border-radius: 10px !important;
+    padding: 10px 14px !important;
+    transition: all 0.18s ease !important;
+    cursor: pointer !important;
+    width: 100% !important;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] > label > div:first-child,
+section[data-testid="stSidebar"] label[data-baseweb="radio"] > div:first-child {
+    display: none !important;
+    width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
+    background: rgba(217, 249, 56, 0.10) !important;
+    border-color: rgba(217, 249, 56, 0.35) !important;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
+    background: rgba(217, 249, 56, 0.16) !important;
+    border: 1px solid #D9F938 !important;
+    box-shadow: 0 0 18px rgba(217, 249, 56, 0.12) !important;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {
+    color: #D9F938 !important;
+    font-weight: 700 !important;
+}
+
+/* Fix dark sidebar NumberInput & Stepper (- / +) button contrast */
+section[data-testid="stSidebar"] div[data-testid="stNumberInputContainer"] {
+    background-color: #1E2229 !important;
+    border: 1px solid #333A48 !important;
+    border-radius: 10px !important;
+    overflow: hidden !important;
+}
+section[data-testid="stSidebar"] input {
+    background-color: #1E2229 !important;
+    color: #F8FAFC !important;
+    border: none !important;
+}
+section[data-testid="stSidebar"] button[data-testid="stNumberInputStepDown"],
+section[data-testid="stSidebar"] button[data-testid="stNumberInputStepUp"] {
+    background-color: #262B36 !important;
+    color: #F8FAFC !important;
+    border-left: 1px solid #333A48 !important;
+}
+section[data-testid="stSidebar"] button[data-testid="stNumberInputStepDown"]:hover,
+section[data-testid="stSidebar"] button[data-testid="stNumberInputStepUp"]:hover {
+    background-color: #363D4D !important;
+}
+section[data-testid="stSidebar"] button[data-testid="stNumberInputStepDown"] svg,
+section[data-testid="stSidebar"] button[data-testid="stNumberInputStepUp"] svg {
+    fill: #F8FAFC !important;
+    color: #F8FAFC !important;
+}
+section[data-testid="stSidebar"] details {
+    background: #1B1F27 !important;
+    border: 1px solid #2A303C !important;
+    border-radius: 10px !important;
+}
+section[data-testid="stSidebar"] button[kind="primary"] {
+    background: linear-gradient(135deg, #D9F938 0%, #B8E619 100%) !important;
+    color: #141619 !important;
+    border: none !important;
+    font-weight: 800 !important;
+    border-radius: 10px !important;
+}
+section[data-testid="stSidebar"] button[kind="primary"] * {
+    color: #141619 !important;
+    font-weight: 800 !important;
+}
+section[data-testid="stSidebar"] button[kind="secondary"] {
+    background: #1E2229 !important;
+    border: 1px solid #333A48 !important;
+    border-radius: 10px !important;
+}
+section[data-testid="stSidebar"] button[kind="secondary"]:hover {
+    border-color: #D9F938 !important;
+}
+
+/* =========================================================================
+   TOP EXECUTIVE HEADER BAR (Flex-wrap safe, zero collision)
+   ========================================================================= */
+.sp-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px 20px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 16px 22px;
+    margin-bottom: 18px;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+}
+.sp-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex: 1 1 320px;
+}
+.sp-logo-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: #141619;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    flex-shrink: 0;
+    border: 2px solid #D9F938;
+}
+.sp-topbar-title {
+    font-size: 1.38rem;
+    font-weight: 800;
+    color: #0F172A;
+    letter-spacing: -0.025em;
+    margin: 0;
+    line-height: 1.2;
+}
+.sp-topbar-sub {
+    font-size: 0.82rem;
+    color: #64748B;
+    font-weight: 500;
+    margin-top: 2px;
+    line-height: 1.35;
+}
+.sp-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+.sp-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: #F0FDF4;
+    border: 1px solid #BBF7D0;
+    color: #15803D;
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 6px 13px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.sp-live-dot {
+    width: 8px;
+    height: 8px;
+    background: #22C55E;
+    border-radius: 50%;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+    flex-shrink: 0;
+}
+.sp-dark-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: #141619;
+    color: #F8FAFC;
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 10px;
+    white-space: nowrap;
+}
+
+/* =========================================================================
+   ROW 1: HERO SPARKLINE KPI CARDS (Responsive auto-fit, non-overlapping wave)
+   ========================================================================= */
+.sp-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+}
+.sp-kpi-card {
+    position: relative;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 18px 20px 44px 20px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 164px;
+}
+.sp-kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.09);
+}
+.sp-kpi-card-blue {
+    background: linear-gradient(135deg, #1868DB 0%, #2563EB 55%, #1D4ED8 100%);
+    border: 1px solid #1D4ED8;
+    color: #FFFFFF;
+    box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.32);
+}
+.sp-kpi-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    z-index: 2;
+}
+.sp-kpi-title {
+    font-size: 0.80rem;
+    font-weight: 700;
+    color: #334155;
+    letter-spacing: -0.01em;
+}
+.sp-kpi-card-blue .sp-kpi-title {
+    color: rgba(255, 255, 255, 0.90);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    font-size: 0.72rem;
+}
+.sp-kpi-year {
+    font-size: 0.71rem;
+    font-weight: 700;
+    color: #64748B;
+    background: #F8FAFC;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.sp-kpi-card-blue .sp-kpi-year {
+    background: rgba(255, 255, 255, 0.18);
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.28);
+}
+.sp-kpi-body {
+    z-index: 2;
+    margin: 12px 0 8px 0;
+}
+.sp-kpi-value {
+    font-size: clamp(1.55rem, 2.1vw, 2.15rem);
+    font-weight: 800;
+    color: #0F172A;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.sp-kpi-card-blue .sp-kpi-value {
+    color: #FFFFFF;
+}
+.sp-kpi-footer {
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    font-size: 0.75rem;
+}
+.sp-kpi-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #ECFDF5;
+    color: #059669;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+.sp-kpi-card-blue .sp-kpi-delta {
+    background: rgba(255, 255, 255, 0.22);
+    color: #FFFFFF;
+}
+.sp-kpi-sub {
+    color: #64748B;
+    font-weight: 500;
+    font-size: 0.73rem;
+    line-height: 1.25;
+}
+.sp-kpi-card-blue .sp-kpi-sub {
+    color: rgba(255, 255, 255, 0.85);
+}
+.sp-kpi-spark {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 40px;
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0.78;
+}
+
+/* =========================================================================
+   ROW 2: PEPPER CRM SUMMARY + 3 DONUT RING CARDS (Responsive auto-fit)
+   ========================================================================= */
+.sp-bento-row4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.sp-bento-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.sp-bento-card-title {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #0F172A;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.sp-summary-list {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+}
+.sp-summary-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.sp-summary-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+}
+.sp-summary-label {
+    font-size: 0.74rem;
+    color: #64748B;
+    font-weight: 500;
+    line-height: 1.2;
+}
+.sp-summary-val {
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: #0F172A;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Donut Layout inside Bento Card */
+.sp-donut-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin: auto 0;
+}
+.sp-donut-svg-box {
+    position: relative;
+    width: 108px;
+    height: 108px;
+    flex-shrink: 0;
+}
+.sp-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    pointer-events: none;
+}
+.sp-donut-center-lbl {
+    font-size: 0.64rem;
+    color: #64748B;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.sp-donut-center-num {
+    font-size: 1.18rem;
+    font-weight: 800;
+    color: #0F172A;
+    line-height: 1.15;
+}
+.sp-donut-legend {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px 10px;
+    flex: 1;
+    min-width: 0;
+}
+.sp-legend-item {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.sp-legend-top {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.71rem;
+    color: #64748B;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sp-legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.sp-legend-num {
+    font-size: 0.90rem;
+    font-weight: 800;
+    color: #0F172A;
+    padding-left: 12px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================================
+   DARK RELATIONHUB FEATURE CARD ("Net Revenue Velocity by Price Tier")
+   ========================================================================= */
+.sp-dark-card {
+    background: #141619;
+    border: 1px solid #262A33;
+    border-radius: 18px;
+    padding: 22px 24px;
+    color: #F8FAFC;
+    box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.16);
+    height: 100%;
+}
+.sp-dark-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.sp-dark-card-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+.sp-dark-card-sub {
+    font-size: 0.80rem;
+    color: #94A3B8;
+    margin-top: 3px;
+}
+.sp-dark-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #D9F938;
+    color: #141619;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.sp-bar-columns {
+    display: grid;
+    gap: 14px;
+    align-items: end;
+    height: 185px;
+    padding-top: 32px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.sp-bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    height: 100%;
+    position: relative;
+}
+.sp-bar-fill {
+    width: 100%;
+    max-width: 56px;
+    border-radius: 10px 10px 4px 4px;
+    background: #272B33;
+}
+.sp-bar-fill.active {
+    background: repeating-linear-gradient(
+        -45deg,
+        #D9F938,
+        #D9F938 6px,
+        #C5E824 6px,
+        #C5E824 12px
+    );
+    box-shadow: 0 0 22px rgba(217, 249, 56, 0.28);
+}
+.sp-bar-callout {
+    position: absolute;
+    top: -30px;
+    background: #FFFFFF;
+    color: #0F172A;
+    font-size: 0.70rem;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 6px;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.30);
+}
+.sp-bar-labels {
+    display: grid;
+    gap: 14px;
+    margin-top: 10px;
+    text-align: center;
+    font-size: 0.73rem;
+    color: #94A3B8;
+    font-weight: 600;
+}
+
+/* =========================================================================
+   RICH SAAS LEADERBOARD TABLE (Full-width responsive scroll container)
+   ========================================================================= */
+.sp-table-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 0;
+    overflow: hidden;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+    margin-bottom: 20px;
+}
+.sp-table-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 15px 20px;
+    border-bottom: 1px solid #F1F5F9;
+    background: #FFFFFF;
+}
+.sp-table-title {
+    font-size: 1.0rem;
+    font-weight: 700;
+    color: #0F172A;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.sp-table-count {
+    background: #EFF6FF;
+    color: #2563EB;
+    font-size: 0.73rem;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.sp-table-scroll {
+    overflow-x: auto;
+    max-height: 540px;
+    overflow-y: auto;
+}
+table.sp-saas-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.81rem;
+}
+table.sp-saas-table thead th {
+    position: sticky;
+    top: 0;
+    background: #F8FAFC;
+    color: #64748B;
+    font-size: 0.69rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 10px 10px;
+    text-align: left;
+    border-bottom: 1px solid #E2E8F0;
+    white-space: nowrap;
+    z-index: 3;
+}
+table.sp-saas-table tbody tr {
+    border-bottom: 1px solid #F1F5F9;
+    transition: background 0.14s ease;
+}
+table.sp-saas-table tbody tr:hover {
+    background: #F8FAFC;
+}
+table.sp-saas-table tbody tr.sp-row-featured {
+    background: linear-gradient(90deg, rgba(37, 99, 235, 0.05) 0%, rgba(255, 255, 255, 0) 100%);
+}
+table.sp-saas-table td {
+    padding: 9px 10px;
+    vertical-align: middle;
+    color: #1E293B;
+}
+.sp-game-cell {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 175px;
+}
+.sp-game-name {
+    font-weight: 700;
+    color: #0F172A;
+    font-size: 0.85rem;
+    line-height: 1.2;
+}
+.sp-game-sub {
+    font-size: 0.72rem;
+    color: #64748B;
+    margin-top: 2px;
+    white-space: nowrap;
+}
+
+/* Colored Status & Stage Pills */
+.sp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.sp-pill-emerald { background: #DCFCE7; color: #15803D; }
+.sp-pill-blue    { background: #DBEAFE; color: #1D4ED8; }
+.sp-pill-purple  { background: #F3E8FF; color: #7E22CE; }
+.sp-pill-amber   { background: #FEF3C7; color: #B45309; }
+.sp-pill-rose    { background: #FEE2E2; color: #B91C1C; }
+.sp-pill-dark    { background: #18181B; color: #F8FAFC; border-radius: 6px; }
+.sp-pill-slate   { background: #F1F5F9; color: #475569; }
+
+/* Sentiment Flag Circle */
+.sp-flag-circle {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.74rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+.sp-flag-top  { background: #ECFDF5; border: 1.5px solid #10B981; color: #059669; }
+.sp-flag-good { background: #EFF6FF; border: 1.5px solid #3B82F6; color: #2563EB; }
+.sp-flag-mid  { background: #FFFBEB; border: 1.5px solid #F59E0B; color: #D97706; }
+
+.sp-num-bold {
+    font-weight: 800;
+    color: #0F172A;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.sp-num-rev {
+    font-weight: 800;
+    color: #059669;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* =========================================================================
+   MILESTONE SPOTLIGHT BENTO CARDS (Responsive auto-fit)
+   ========================================================================= */
+.sp-ms-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+}
+.sp-ms-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.05);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    display: flex;
+    flex-direction: column;
+}
+.sp-ms-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.10);
+}
+.sp-ms-banner {
+    position: relative;
+    height: 92px;
+    background-color: #141619;
+    background-size: cover;
+    background-position: center;
+    display: flex;
+    align-items: flex-end;
+    padding: 10px 14px;
+}
+.sp-ms-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(15,23,42,0.12) 0%, rgba(15,23,42,0.88) 100%);
+}
+.sp-ms-banner-content {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.sp-ms-gamename {
+    color: #FFFFFF;
+    font-weight: 800;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sp-ms-body {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    flex: 1;
+}
+.sp-ms-number {
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: #0F172A;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+.sp-ms-post {
+    font-size: 0.76rem;
+    color: #475569;
+    margin-top: 6px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+}
+.sp-ms-meta {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #F1F5F9;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: #64748B;
+    font-weight: 600;
+}
+
+/* Single-game inspector responsive 2-column grid */
+.sp-hero-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+}
+.sp-seg-bar {
+    display: flex;
+    gap: 6px;
+    height: 11px;
+    width: 100%;
+    margin-top: 14px;
+}
+.sp-seg-item {
+    height: 100%;
+    border-radius: 4px;
+}

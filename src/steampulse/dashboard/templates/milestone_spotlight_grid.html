@@ -1,0 +1,22 @@
+<div class="sp-ms-grid">
+{% for card in cards %}
+<div class="sp-ms-card">
+<div class="sp-ms-banner" style="background-image: url('{{ card.banner_url }}');">
+<div class="sp-ms-banner-content">
+<span class="sp-ms-gamename" title="{{ card.name }}">{{ card.name }}</span>
+<span class="{{ card.pill_cls }}">{{ card.pill_txt }}</span>
+</div>
+</div>
+<div class="sp-ms-body">
+<div>
+<div class="sp-ms-number">{{ card.ms_val_fmt }}</div>
+<div class="sp-ms-post" title="{{ card.title }}">📢 "{{ card.title }}"</div>
+</div>
+<div class="sp-ms-meta">
+<span>AppID #{{ card.app_id }}</span>
+<span>📅 {{ card.date_str }}</span>
+</div>
+</div>
+</div>
+{% endfor %}
+</div>

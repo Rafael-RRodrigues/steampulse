@@ -1,0 +1,18 @@
+<div class="sp-kpi-grid">
+{% for card in cards %}
+<div class="sp-kpi-card{% if card.is_blue %} sp-kpi-card-blue{% endif %}">
+<div class="sp-kpi-header">
+<span class="sp-kpi-title">{{ card.title }}</span>
+<span class="sp-kpi-year">{{ card.badge }}</span>
+</div>
+<div class="sp-kpi-body">
+<div class="sp-kpi-value"{% if card.value_style %} style="{{ card.value_style }}"{% endif %}>{{ card.value }}</div>
+</div>
+<div class="sp-kpi-footer">
+<span class="sp-kpi-delta">{{ card.delta }}</span>
+<span class="sp-kpi-sub">{{ card.subtitle }}</span>
+</div>
+{% if card.spark_svg %}{{ card.spark_svg }}{% endif %}
+</div>
+{% endfor %}
+</div>

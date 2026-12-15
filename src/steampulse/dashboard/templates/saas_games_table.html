@@ -1,0 +1,66 @@
+{% from "_macros.html" import steam_thumb %}
+<div class="sp-table-card">
+<div class="sp-table-toolbar">
+<div class="sp-table-title">
+<span>{{ table_title }}</span>
+<span class="sp-table-count">{{ rows | length }} Games</span>
+</div>
+<div style="font-size:0.75rem; color:#64748B; font-weight:600;">
+Steam Capsule Art • Hybrid P50 Sales • Net Developer Revenue
+</div>
+</div>
+<div class="sp-table-scroll">
+<table class="sp-saas-table">
+<thead>
+<tr>
+<th>Rank</th>
+<th>Game &amp; Studio</th>
+<th>Calibration Stage</th>
+<th>Sentiment</th>
+<th>Core Mechanics</th>
+<th style="text-align:right;">Price</th>
+<th style="text-align:right;">Live CCU</th>
+<th style="text-align:right;">Est. Sales (P50)</th>
+<th style="text-align:right;">Est. Net Revenue</th>
+</tr>
+</thead>
+<tbody>
+{% for row in rows %}
+<tr class="{{ row.row_cls }}">
+<td style="font-weight:700; color:#64748B; white-space:nowrap;">{{ row.rank_str }}</td>
+<td>
+<div class="sp-game-cell">
+{{ steam_thumb(row.initials, row.cdn_url, row.name, 62, 30) }}
+<div>
+<div class="sp-game-name">{{ row.name }}</div>
+<div class="sp-game-sub">{{ row.dev }} • {{ row.year }}</div>
+</div>
+</div>
+</td>
+<td><span class="{{ row.stage_pill_cls }}">{{ row.stage_pill_txt }}</span></td>
+<td>
+<div style="display:flex; align-items:center; gap:8px; white-space:nowrap;">
+<span class="{{ row.flag_cls }}" title="{{ row.score_fmt }}% Positive">{{ row.flag_sym }}</span>
+<div>
+<div style="font-weight:700; color:#0F172A;">{{ row.score_fmt }}%</div>
+<div style="font-size:0.71rem; color:#64748B;">{{ row.reviews_compact }} revs</div>
+</div>
+</div>
+</td>
+<td>
+<div style="display:flex; gap:5px; flex-wrap:nowrap;">
+{% for tag in row.tags %}
+<span class="sp-pill sp-pill-slate">{{ tag }}</span>
+{% endfor %}
+</div>
+</td>
+<td style="text-align:right; font-weight:700; white-space:nowrap;">{{ row.price_str }}</td>
+<td style="text-align:right; color:#2563EB; font-weight:700; white-space:nowrap;">{{ row.ccu_fmt }}</td>
+<td style="text-align:right;" class="sp-num-bold">{{ row.owners_p50_fmt }}</td>
+<td style="text-align:right;" class="sp-num-rev">${{ row.net_rev_fmt }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>

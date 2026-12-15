@@ -1,0 +1,23 @@
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px; margin-bottom:16px;">
+{% for col in columns %}
+<div class="sp-bento-card" style="border-top:3px solid {{ col.accent }};">
+<div class="sp-bento-card-title" style="margin-bottom:8px;">
+<span>{{ col.title }}</span>
+<span class="{{ col.pill_cls }}">{{ col.entries | length }} Highlighted</span>
+</div>
+{% if not col.entries %}
+<div style="font-size:0.78rem; color:#64748B;">No subgenres currently meet this threshold.</div>
+{% else %}
+{% for item in col.entries %}
+<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid #F1F5F9;">
+<div style="min-width:0;">
+<div style="font-weight:700; font-size:0.83rem; color:#0F172A;">{{ item.tag }}</div>
+<div style="font-size:0.70rem; color:#64748B;">{{ item.span }} • Recent Med. Net {{ item.med_recent }} • Supply {{ item.sup_delta_fmt }}</div>
+</div>
+<span class="{{ col.pill_cls }}">{{ item.arrow }} {{ item.rev_delta_fmt }} Rev</span>
+</div>
+{% endfor %}
+{% endif %}
+</div>
+{% endfor %}
+</div>

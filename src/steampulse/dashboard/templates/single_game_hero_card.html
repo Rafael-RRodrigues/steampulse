@@ -1,0 +1,57 @@
+<div class="sp-hero-grid">
+<div class="sp-bento-card" style="flex-direction:row; gap:16px; align-items:center;">
+<img src="{{ banner_url }}" alt="{{ name }}" onerror="this.style.display='none'" style="width:185px; height:88px; border-radius:12px; object-fit:cover; border:1px solid #E2E8F0; flex-shrink:0;" />
+<div style="min-width:0; flex:1;">
+<div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
+<span class="sp-pill sp-pill-dark">AppID #{{ app_id }}</span>
+<span class="sp-pill {{ ms_badge_cls }}">{{ ms_badge_text }}</span>
+</div>
+<div style="font-size:1.18rem; font-weight:800; color:#0F172A; line-height:1.2;">{{ name }}</div>
+<div style="font-size:0.78rem; color:#64748B; margin:4px 0 9px 0;">
+{{ dev }} • Published by {{ pub }} • Released {{ year }} • <b>{{ price_str }}</b>
+</div>
+<div style="display:flex; flex-wrap:wrap; gap:5px;">
+{% for tag in tags %}
+<span class="sp-pill sp-pill-slate">{{ tag }}</span>
+{% endfor %}
+</div>
+</div>
+</div>
+
+<div class="sp-bento-card">
+<div class="sp-bento-card-title">
+<span>Revenue &amp; Telemetry Breakdown</span>
+<span style="font-size:0.72rem; color:#64748B; font-weight:600;">P10 / P50 / P90 Interval</span>
+</div>
+<div style="display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:12px;">
+<div style="border-right:1px dashed #E2E8F0; padding-right:8px;">
+<div style="font-size:1.08rem; font-weight:800; color:#0F172A; font-variant-numeric:tabular-nums;">{{ p50_compact }}</div>
+<div style="font-size:0.72rem; color:#64748B;">Estimated Owners</div>
+<div style="font-size:0.71rem; color:#10B981; font-weight:700; margin-top:3px;">
+{{ p10_compact }} – {{ p90_compact }}
+</div>
+</div>
+<div style="border-right:1px dashed #E2E8F0; padding-right:8px;">
+<div style="font-size:1.08rem; font-weight:800; color:#059669; font-variant-numeric:tabular-nums;">{{ net_compact }}</div>
+<div style="font-size:0.72rem; color:#64748B;">Net Studio Revenue</div>
+<div style="font-size:0.71rem; color:#64748B; font-weight:600; margin-top:3px;">
+Gross {{ gross_compact }} (-{{ deductions_compact }})
+</div>
+</div>
+<div>
+<div style="font-size:1.08rem; font-weight:800; color:#2563EB; font-variant-numeric:tabular-nums;">{{ ccu_fmt }} CCU</div>
+<div style="font-size:0.72rem; color:#64748B;">{{ reviews_compact }} Reviews ({{ score_fmt }}%)</div>
+<div style="font-size:0.71rem; color:#475569; font-weight:600; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{{ headline }}">
+📢 {{ headline }}
+</div>
+</div>
+</div>
+{% if show_seg_bar %}
+<div class="sp-seg-bar">
+<div class="sp-seg-item" style="width:{{ net_pct }}%; background:#818CF8;" title="Net Developer Revenue ({{ net_pct }}%)"></div>
+<div class="sp-seg-item" style="width:{{ valve_pct }}%; background:#2DD4BF;" title="Valve Tiered Platform Cut ({{ valve_pct }}%)"></div>
+<div class="sp-seg-item" style="width:{{ vat_pct }}%; background:#D9F938;" title="VAT &amp; Refunds ({{ vat_pct }}%)"></div>
+</div>
+{% endif %}
+</div>
+</div>

@@ -1,0 +1,33 @@
+{% from "_macros.html" import steam_thumb %}
+<div class="sp-bento-card" style="height:100%;">
+<div class="sp-bento-card-title">
+<span>Verified Celebratory Feed</span>
+<span style="background:#D9F938; color:#141619; font-size:0.71rem; font-weight:800; padding:4px 10px; border-radius:8px; white-space:nowrap;">
+Official ISteamNews
+</span>
+</div>
+<div style="max-height:430px; overflow-y:auto; padding-right:4px;">
+{% for item in items %}
+<div style="{{ item.row_style }}">
+<div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+{{ steam_thumb(item.initials, item.cdn_url, item.name, 48, 28) }}
+<div style="min-width:0; flex:1;">
+<div style="font-weight:700; font-size:0.84rem; color:{{ item.name_color }}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ item.name }}</div>
+<div style="font-size:0.73rem; color:{{ item.sub_color }}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">"{{ item.title }}"</div>
+</div>
+</div>
+<div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
+<span style="font-size:0.73rem; color:{{ item.sub_color }}; font-weight:600; white-space:nowrap;">{{ item.date_str }}</span>
+{% if item.is_first %}
+<span class="sp-pill" style="background:rgba(255,255,255,0.22); color:#FFF;">{{ item.badge_label }}</span>
+{% else %}
+<span class="sp-pill sp-pill-dark">{{ item.badge_label }}</span>
+{% endif %}
+<span style="font-weight:800; font-size:0.92rem; color:{{ item.val_color }}; font-variant-numeric:tabular-nums; white-space:nowrap; min-width:86px; text-align:right;">
+{{ item.ms_val_fmt }}
+</span>
+</div>
+</div>
+{% endfor %}
+</div>
+</div>

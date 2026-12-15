@@ -1,0 +1,34 @@
+{% macro steam_thumb(initials, cdn_url, name, width=64, height=32) %}
+<div style="position:relative; width:{{ width }}px; height:{{ height }}px; border-radius:7px; background:linear-gradient(135deg,#1E293B,#0F172A); color:#D9F938; font-weight:800; font-size:0.72rem; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0; border:1px solid #E2E8F0;">
+<span>{{ initials }}</span>
+<img src="{{ cdn_url }}" alt="{{ name }}" loading="lazy" onerror="this.style.display='none'" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover;" />
+</div>
+{% endmacro %}
+
+{% macro donut_card(donut) %}
+<div class="sp-bento-card">
+<div class="sp-bento-card-title">{{ donut.title }}</div>
+<div class="sp-donut-wrap">
+<div class="sp-donut-svg-box">
+<svg width="108" height="108" viewBox="0 0 108 108">
+<circle cx="54" cy="54" r="{{ donut.radius }}" fill="transparent" stroke="#F1F5F9" stroke-width="12" />
+{% for arc in donut.arcs %}
+<circle cx="54" cy="54" r="{{ donut.radius }}" fill="transparent" stroke="{{ arc.color }}" stroke-width="12" stroke-dasharray="{{ arc.dash }} {{ arc.gap }}" stroke-dashoffset="{{ arc.offset }}" stroke-linecap="butt" transform="rotate(-90 54 54)" />
+{% endfor %}
+</svg>
+<div class="sp-donut-center">
+<span class="sp-donut-center-lbl">{{ donut.center_label }}</span>
+<span class="sp-donut-center-num">{{ donut.center_value }}</span>
+</div>
+</div>
+<div class="sp-donut-legend">
+{% for seg in donut.legend %}
+<div class="sp-legend-item">
+<div class="sp-legend-top" title="{{ seg.label }}"><span class="sp-legend-dot" style="background:{{ seg.color }};"></span>{{ seg.label }}</div>
+<div class="sp-legend-num">{{ seg.count_str }}</div>
+</div>
+{% endfor %}
+</div>
+</div>
+</div>
+{% endmacro %}

@@ -1,0 +1,22 @@
+<div class="sp-dark-card">
+<div class="sp-dark-card-top">
+<div>
+<div class="sp-dark-card-title">{{ title }}</div>
+<div class="sp-dark-card-sub">{{ subtitle }}</div>
+</div>
+<span class="sp-dark-badge">↑ Top Cohort</span>
+</div>
+<div class="sp-bar-columns" style="grid-template-columns: repeat({{ n_cols }}, 1fr);">
+{% for col in columns %}
+<div class="sp-bar-col">
+{% if col.is_active %}<div class="sp-bar-callout">{{ col.callout }}</div>{% endif %}
+<div class="sp-bar-fill{% if col.is_active %} active{% endif %}" style="height:{{ col.pct_h }}%;"></div>
+</div>
+{% endfor %}
+</div>
+<div class="sp-bar-labels" style="grid-template-columns: repeat({{ n_cols }}, 1fr);">
+{% for col in columns %}
+<div style="color:{{ '#D9F938' if col.is_active else '#94A3B8' }}">{{ col.label }}</div>
+{% endfor %}
+</div>
+</div>
