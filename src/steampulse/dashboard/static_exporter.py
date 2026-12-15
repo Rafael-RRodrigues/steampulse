@@ -321,6 +321,98 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
             "genres": "Roguelike, Action Roguelike, Arena Shooter",
             "data_source": "demo_snapshot",
         },
+        {
+            "app_id": 553850,
+            "name": "HELLDIVERS 2",
+            "top_seller_rank": 13,
+            "developer": "Arrowhead Game Studios",
+            "publisher": "PlayStation Publishing LLC",
+            "release_date": "Feb 8, 2024",
+            "release_year": 2024,
+            "price_usd": 39.99,
+            "discount_pct": 0,
+            "is_free": False,
+            "is_dlc": False,
+            "positive_reviews": 530_000,
+            "negative_reviews": 150_000,
+            "total_reviews": 680_000,
+            "current_ccu": 42_000,
+            "peak_ccu": 78_000,
+            "average_playtime_forever": 3100,
+            "median_playtime_forever": 1900,
+            "platforms": "Windows",
+            "genres": "Online Co-Op, Third-Person Shooter, Action",
+            "data_source": "demo_snapshot",
+        },
+        {
+            "app_id": 1086940,
+            "name": "Baldur's Gate 3",
+            "top_seller_rank": 14,
+            "developer": "Larian Studios",
+            "publisher": "Larian Studios",
+            "release_date": "Aug 3, 2023",
+            "release_year": 2023,
+            "price_usd": 59.99,
+            "discount_pct": 0,
+            "is_free": False,
+            "is_dlc": False,
+            "positive_reviews": 615_000,
+            "negative_reviews": 22_000,
+            "total_reviews": 637_000,
+            "current_ccu": 58_000,
+            "peak_ccu": 98_000,
+            "average_playtime_forever": 7200,
+            "median_playtime_forever": 4400,
+            "platforms": "Windows, Mac",
+            "genres": "CRPG, Action RPG, Story Rich",
+            "data_source": "demo_snapshot",
+        },
+        {
+            "app_id": 413150,
+            "name": "Stardew Valley",
+            "top_seller_rank": 15,
+            "developer": "ConcernedApe",
+            "publisher": "ConcernedApe",
+            "release_date": "Feb 26, 2016",
+            "release_year": 2016,
+            "price_usd": 14.99,
+            "discount_pct": 0,
+            "is_free": False,
+            "is_dlc": False,
+            "positive_reviews": 710_000,
+            "negative_reviews": 12_000,
+            "total_reviews": 722_000,
+            "current_ccu": 65_000,
+            "peak_ccu": 110_000,
+            "average_playtime_forever": 5600,
+            "median_playtime_forever": 2900,
+            "platforms": "Windows, Mac, Linux",
+            "genres": "Farming Sim, Life Sim, Pixel Graphics",
+            "data_source": "demo_snapshot",
+        },
+        {
+            "app_id": 548430,
+            "name": "Deep Rock Galactic",
+            "top_seller_rank": 16,
+            "developer": "Ghost Ship Games",
+            "publisher": "Coffee Stain Publishing",
+            "release_date": "May 13, 2020",
+            "release_year": 2020,
+            "price_usd": 29.99,
+            "discount_pct": 0,
+            "is_free": False,
+            "is_dlc": False,
+            "positive_reviews": 265_000,
+            "negative_reviews": 7_500,
+            "total_reviews": 272_500,
+            "current_ccu": 15_800,
+            "peak_ccu": 29_000,
+            "average_playtime_forever": 4200,
+            "median_playtime_forever": 2100,
+            "platforms": "Windows",
+            "genres": "Co-op, FPS, Procedural Generation",
+            "data_source": "demo_snapshot",
+        },
     ]
 
     tag_map = {
@@ -336,6 +428,10 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
         2358720: ["Souls-like", "Action RPG", "Hack and Slash"],
         892970: ["Survival", "Crafting", "Base Building", "Open World"],
         1942280: ["Roguelike", "Action Roguelike", "Deckbuilding"],
+        553850: ["Online Co-Op", "Third-Person Shooter", "Action", "PvE"],
+        1086940: ["CRPG", "Action RPG", "Story Rich", "Turn-Based Strategy"],
+        413150: ["Farming Sim", "Crafting", "Life Sim", "Co-op"],
+        548430: ["Co-op", "FPS", "Procedural Generation", "Sci-fi"],
     }
     demo_tags = [
         {"app_id": aid, "tag": tag, "votes": max(500 - idx * 70, 50), "tag_share": round(1.0 / len(tags), 4)}
@@ -358,13 +454,13 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
         {
             "gid": "demo_pal_25m",
             "app_id": 1623730,
-            "title": "Palworld Surpasses 25 Million Players!",
-            "contents": "Thank you for your incredible support — over 25 million players!",
+            "title": "Palworld Surpasses 15 Million Steam Copies Sold!",
+            "contents": "Thank you for your incredible support — 15 million copies sold on Steam!",
             "published_at": datetime(2024, 2, 22),
             "feedlabel": "Community Announcements",
             "announcement_type": "milestone",
-            "extracted_sales_milestone": 25_000_000,
-            "extracted_milestone_kind": "players_reached",
+            "extracted_sales_milestone": 15_000_000,
+            "extracted_milestone_kind": "copies_sold",
         },
         {
             "gid": "demo_balatro_5m",
@@ -406,9 +502,9 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
             "contents": "Shadow of the Erdtree reached 5 million units sold worldwide.",
             "published_at": datetime(2024, 6, 27),
             "feedlabel": "Community Announcements",
-            "announcement_type": "dlc_milestone",
+            "announcement_type": "milestone",
             "extracted_sales_milestone": 5_000_000,
-            "extracted_milestone_kind": "dlc_milestone",
+            "extracted_milestone_kind": "copies_sold",
         },
         {
             "gid": "demo_wukong_20m",
@@ -419,6 +515,72 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
             "feedlabel": "Community Announcements",
             "announcement_type": "milestone",
             "extracted_sales_milestone": 20_000_000,
+            "extracted_milestone_kind": "copies_sold",
+        },
+        {
+            "gid": "demo_valheim_12m",
+            "app_id": 892970,
+            "title": "Valheim Surpasses 12 Million Copies Sold",
+            "contents": "Over 12 million Vikings have entered Valheim!",
+            "published_at": datetime(2023, 9, 14),
+            "feedlabel": "Community Announcements",
+            "announcement_type": "milestone",
+            "extracted_sales_milestone": 12_000_000,
+            "extracted_milestone_kind": "copies_sold",
+        },
+        {
+            "gid": "demo_brotato_1m",
+            "app_id": 1942280,
+            "title": "Brotato Celebrates 1 Million Copies Sold!",
+            "contents": "Thank you all for 1 million copies sold on Steam!",
+            "published_at": datetime(2023, 6, 23),
+            "feedlabel": "Community Announcements",
+            "announcement_type": "milestone",
+            "extracted_sales_milestone": 1_000_000,
+            "extracted_milestone_kind": "copies_sold",
+        },
+        {
+            "gid": "demo_hd2_12m",
+            "app_id": 553850,
+            "title": "12 Million Copies Sold Worldwide!",
+            "contents": "HELLDIVERS 2 surpassed 12 million copies sold.",
+            "published_at": datetime(2024, 5, 14),
+            "feedlabel": "Community Announcements",
+            "announcement_type": "milestone",
+            "extracted_sales_milestone": 12_000_000,
+            "extracted_milestone_kind": "copies_sold",
+        },
+        {
+            "gid": "demo_bg3_15m",
+            "app_id": 1086940,
+            "title": "Baldur's Gate 3 Reaches 15 Million Copies Sold",
+            "contents": "Thank you for celebrating 15 million copies sold!",
+            "published_at": datetime(2024, 3, 21),
+            "feedlabel": "Community Announcements",
+            "announcement_type": "milestone",
+            "extracted_sales_milestone": 15_000_000,
+            "extracted_milestone_kind": "copies_sold",
+        },
+        {
+            "gid": "demo_sdv_26m",
+            "app_id": 413150,
+            "title": "Stardew Valley Passes 26 Million PC Copies Sold",
+            "contents": "Over 26 million copies sold on PC alone.",
+            "published_at": datetime(2024, 12, 29),
+            "feedlabel": "Community Announcements",
+            "announcement_type": "milestone",
+            "extracted_sales_milestone": 26_000_000,
+            "extracted_milestone_kind": "copies_sold",
+        },
+        {
+            "gid": "demo_drg_8m",
+            "app_id": 548430,
+            "title": "Deep Rock Galactic Hits 8 Million Units Sold",
+            "contents": "Celebrating 8 million units sold across our dwarf community!",
+            "published_at": datetime(2024, 1, 11),
+            "feedlabel": "Community Announcements",
+            "announcement_type": "milestone",
+            "extracted_sales_milestone": 8_000_000,
             "extracted_milestone_kind": "copies_sold",
         },
     ]
@@ -437,6 +599,7 @@ def _seed_demo_catalog(db: SteamPulseDB) -> None:
         reference_year=ref_year,
     )
     db.upsert_sales_estimates(estimates)
+    db.upsert_calibration_metrics(dict(estimator.calibration_metrics))
 
 
 def build_dashboard_payload(
@@ -495,10 +658,13 @@ def build_dashboard_payload(
             }
         )
 
+    cal_metrics = db.fetch_latest_calibration_metrics()
+
     return {
         "generated_at_utc": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "reference_year": current_year(),
         "is_demo_snapshot": is_demo,
+        "calibration_metrics": cal_metrics or {},
         "economic_constants": {
             "regional_pricing_factor": REGIONAL_PRICING_FACTOR,
             "average_discount_realization": AVERAGE_DISCOUNT_REALIZATION,
@@ -995,6 +1161,7 @@ def _render_static_html(payload_json: str) -> str:
 
       <!-- PAGE 2: VERIFIED MILESTONES -->
       <section class="page" id="page-milestones">
+        <div class="grid-4" id="milestones-cv-metrics"></div>
         <div class="ms-grid" id="milestones-spotlight"></div>
         <div class="card" style="margin-bottom:16px;"><div id="chart-calibration" class="chart-box" style="min-height:440px;"></div></div>
         <div class="card" id="milestones-full-feed"></div>
@@ -1223,7 +1390,7 @@ def _render_static_html(payload_json: str) -> str:
           const priceStr = isFree ? "Free" : `$${{Number(r.price_usd).toFixed(2)}}`;
           const ms = r.confirmed_milestone_owners;
           const p50 = Number(r.estimated_owners_p50 || 0);
-          let stage = `<span class="pill pill-amber">Boxleiter + RF</span>`;
+          let stage = `<span class="pill pill-amber">Residual ML</span>`;
           if (ms) stage = `<span class="pill pill-emerald">✓ Verified (${{fmtCompact(ms)}})</span>`;
           else if (isFree) stage = `<span class="pill pill-purple">F2P Telemetry</span>`;
           else if (p50 >= 2e6) stage = `<span class="pill pill-blue">Blockbuster ML</span>`;
@@ -1408,6 +1575,36 @@ def _render_static_html(payload_json: str) -> str:
 
       // Render Page 2: Verified Milestones
       function renderMilestones() {{
+        const calM = DATA.calibration_metrics || {{}};
+        const isCv = calM.status === "calibrated_residual_cv";
+        const nAnchors = Number(calM.n_anchors || verifiedGamesCount || 0);
+        const reqAnchors = Number(calM.min_anchors_required || 10);
+        const cvFolds = Number(calM.cv_folds || 0);
+        const modeTxt = isCv ? `${{cvFolds}}-Fold CV Ridge` : "Dynamic Boxleiter";
+        const modeSub = isCv
+          ? `Verified Anchors Only (${{nAnchors}} titles)`
+          : `Fallback (${{nAnchors}}/${{reqAnchors}} min anchors)`;
+        const mapeRaw = calM.cv_mape_pct != null ? calM.cv_mape_pct : calM.baseline_mape_pct;
+        const mapeTxt = mapeRaw != null ? `${{Number(mapeRaw).toFixed(1)}}%` : "—";
+        const mapeSub = (calM.cv_mape_pct != null && calM.baseline_mape_pct != null)
+          ? `Boxleiter Baseline: ${{Number(calM.baseline_mape_pct).toFixed(1)}}%`
+          : "Out-of-Fold Anchor Error";
+        const rmsleRaw = calM.cv_rmsle != null ? calM.cv_rmsle : calM.baseline_rmsle;
+        const rmsleTxt = rmsleRaw != null ? Number(rmsleRaw).toFixed(3) : "—";
+        const rmsleSub = (calM.cv_rmsle != null && calM.baseline_rmsle != null)
+          ? `Baseline RMSLE: ${{Number(calM.baseline_rmsle).toFixed(3)}}`
+          : "Log-Scale Error";
+        const maeRaw = calM.cv_mae != null ? calM.cv_mae : calM.baseline_mae;
+        const maeTxt = maeRaw != null ? fmtCompact(maeRaw) : "—";
+        const excludedN = Number(calM.excluded_outliers || 0);
+        const maeSub = excludedN > 0 ? `Excluded Outliers: ${{excludedN}}` : "Zero Target Leakage";
+        document.getElementById("milestones-cv-metrics").innerHTML = `
+          <div class="card" style="border-color:#2563EB; background:#F8FAFF;"><div class="kpi-label" style="color:#2563EB;">Calibration Engine</div><div class="kpi-value" style="font-size:1.35rem; color:#2563EB;">${{esc(modeTxt)}}</div><div class="kpi-sub">${{esc(modeSub)}}</div></div>
+          <div class="card"><div class="kpi-label">${{isCv ? "CV Out-of-Fold MAPE" : "Anchor MAPE"}}</div><div class="kpi-value">${{mapeTxt}}</div><div class="kpi-sub">${{esc(mapeSub)}}</div></div>
+          <div class="card"><div class="kpi-label">${{isCv ? "CV Out-of-Fold RMSLE" : "Anchor RMSLE"}}</div><div class="kpi-value">${{rmsleTxt}}</div><div class="kpi-sub">${{esc(rmsleSub)}}</div></div>
+          <div class="card"><div class="kpi-label">${{isCv ? "CV Mean Abs. Error" : "Anchor MAE"}}</div><div class="kpi-value">${{maeTxt}}</div><div class="kpi-sub">${{esc(maeSub)}}</div></div>
+        `;
+
         const seen = new Set();
         const spot = [];
         for (const r of milestoneAnns) {{

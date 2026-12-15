@@ -34,9 +34,13 @@ def test_export_static_site_demo_fallback(tmp_path: Path) -> None:
     assert len(payload["games"]) >= 10
     assert len(payload["announcements"]) >= 5
     assert "economic_constants" in payload
+    assert payload["calibration_metrics"]["status"] == "calibrated_residual_cv"
+    assert payload["calibration_metrics"]["cv_mape_pct"] is not None
+    assert payload["calibration_metrics"]["cv_rmsle"] is not None
 
     html_content = index_path.read_text(encoding="utf-8")
     assert "window.__STEAMPULSE_DATA__" in html_content
+    assert "milestones-cv-metrics" in html_content
     for page_id in ("page-overview", "page-milestones", "page-catalog", "page-radar", "page-simulator"):
         assert page_id in html_content
 

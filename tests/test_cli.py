@@ -39,6 +39,8 @@ def test_cli_analyze_simulate_and_export_site_on_populated_db(tmp_path: Path) ->
 
     res_analyze = runner.invoke(app, ["analyze", "--top", "5", "--db", str(db_path)])
     assert res_analyze.exit_code == 0
+    assert "OOF CV MAPE" in res_analyze.stdout
+    assert "OOF CV RMSLE" in res_analyze.stdout
     assert "Steam Top Sellers" in res_analyze.stdout
     assert "ELDEN RING" in res_analyze.stdout
 

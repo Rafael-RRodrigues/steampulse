@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "steampulse"
-version = "0.2.0"
+version = "0.3.0"
 description = "Steam Game Market Intelligence, Hybrid Sales Estimation, and Genre Trend Analysis Engine"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -38,6 +38,9 @@ steampulse = "steampulse.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+steampulse = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

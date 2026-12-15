@@ -1,11 +1,15 @@
 """Global configuration, file paths, API endpoints, and economic modeling parameters."""
 
+import json
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
+PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 DEFAULT_DB_PATH = DATA_DIR / "steampulse.duckdb"
+BENCHMARK_MILESTONES_PATH = PACKAGE_ROOT / "data" / "benchmark_milestones.json"
 
 
 def current_year(reference_date: date | None = None) -> int:
@@ -13,6 +17,14 @@ def current_year(reference_date: date | None = None) -> int:
     if reference_date is not None:
         return reference_date.year
     return datetime.now(UTC).year
+
+
+def load_benchmark_milestones(path: Path | None = None) -> list[dict[str, Any]]:
+    """Load the curated, versioned ground-truth milestone benchmark dataset."""
+    target = path or BENCHMARK_MILESTONES_PATH
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    raw_items = payload.get("benchmarks", [])
+    return [dict(item) for item in raw_items if "app_id" in item]
 
 
 # Public Valve (Steam) and SteamSpy endpoints
@@ -57,14 +69,9 @@ BOXLEITER_YEAR_MULTIPLIERS: dict[int, float] = {
     2026: 27.0,
 }
 
-# Benchmark flagship titles & expansions guaranteed to be included for milestone calibration
-BENCHMARK_MILESTONE_APP_IDS: list[int] = [
-    1245620,  # ELDEN RING (30M / 25M / 20M Tarnished + 5M Realm of Shadow)
-    2622380,  # ELDEN RING NIGHTREIGN (3.5M / 2M Nightfarers + 2M Forsaken Hollows)
-    2778580,  # ELDEN RING Shadow of the Erdtree (5M copies sold expansion)
-    1623730,  # Palworld (40M players)
-    1203620,  # Enshrouded (4M Flameborn / 3M players)
-    1771300,  # Kingdom Come: Deliverance II (6M / 4M copies)
-    2379780,  # Balatro (2M / 1M / 250k units sold)
-    2358720,  # Black Myth: Wukong
-]
+# Curated multi-tier ground-truth benchmark titles guaranteed to be included for milestone calibration
+BENCHMARK_MILESTONES: list[dict[str, Any]] = load_benchmark_milestones()
+BENCHMARK_MILESTONE_BY_APP_ID: dict[int, dict[str, Any]] = {
+    int(item["app_id"]): item for item in BENCHMARK_MILESTONES
+}
+BENCHMARK_MILESTONE_APP_IDS: list[int] = [int(item["app_id"]) for item in BENCHMARK_MILESTONES]

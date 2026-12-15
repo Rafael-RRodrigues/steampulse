@@ -1,0 +1,348 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2025-06-01",
+  "benchmarks": [
+    {
+      "app_id": 2379780,
+      "name": "Balatro",
+      "price_tier": "indie",
+      "confirmed_owners": 5000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-01-21",
+      "source": "Official Developer Announcement (Playstack / LocalThunk)"
+    },
+    {
+      "app_id": 1942280,
+      "name": "Brotato",
+      "price_tier": "indie",
+      "confirmed_owners": 1000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-06-23",
+      "source": "Official Developer Announcement (Blobfish)"
+    },
+    {
+      "app_id": 413150,
+      "name": "Stardew Valley",
+      "price_tier": "indie",
+      "confirmed_owners": 26000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-12-29",
+      "source": "ConcernedApe Official PC Sales Disclosure"
+    },
+    {
+      "app_id": 105600,
+      "name": "Terraria",
+      "price_tier": "indie",
+      "confirmed_owners": 32000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-05-01",
+      "source": "Re-Logic Official PC Sales Update"
+    },
+    {
+      "app_id": 1623730,
+      "name": "Palworld",
+      "price_tier": "mid",
+      "confirmed_owners": 15000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-02-22",
+      "source": "Pocketpair Official Steam Copies Milestone"
+    },
+    {
+      "app_id": 1203620,
+      "name": "Enshrouded",
+      "price_tier": "mid",
+      "confirmed_owners": 4000000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2025-04-15",
+      "source": "Official Steam Community Announcement (Keen Games)"
+    },
+    {
+      "app_id": 892970,
+      "name": "Valheim",
+      "price_tier": "mid",
+      "confirmed_owners": 12000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-09-14",
+      "source": "Iron Gate / Embracer Sales Disclosure"
+    },
+    {
+      "app_id": 548430,
+      "name": "Deep Rock Galactic",
+      "price_tier": "mid",
+      "confirmed_owners": 8000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-01-11",
+      "source": "Ghost Ship Games Annual Review"
+    },
+    {
+      "app_id": 1868140,
+      "name": "DAVE THE DIVER",
+      "price_tier": "mid",
+      "confirmed_owners": 5000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-11-28",
+      "source": "Mintrocket Official Sales Milestone"
+    },
+    {
+      "app_id": 1562430,
+      "name": "DREDGE",
+      "price_tier": "mid",
+      "confirmed_owners": 1000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-10-05",
+      "source": "Black Salt Games / Team17 Sales Milestone"
+    },
+    {
+      "app_id": 588650,
+      "name": "Dead Cells",
+      "price_tier": "mid",
+      "confirmed_owners": 10000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-06-05",
+      "source": "Motion Twin Official Sales Milestone"
+    },
+    {
+      "app_id": 739630,
+      "name": "Phasmophobia",
+      "price_tier": "mid",
+      "confirmed_owners": 20000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-10-29",
+      "source": "Kinetic Games Official Sales Announcement"
+    },
+    {
+      "app_id": 1326470,
+      "name": "Sons Of The Forest",
+      "price_tier": "mid",
+      "confirmed_owners": 2000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-02-24",
+      "source": "Endnight Games Launch Milestone"
+    },
+    {
+      "app_id": 2622380,
+      "name": "ELDEN RING NIGHTREIGN",
+      "price_tier": "aa",
+      "confirmed_owners": 3500000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2025-06-03",
+      "source": "FromSoftware / Bandai Namco Steam Announcement"
+    },
+    {
+      "app_id": 2778580,
+      "name": "ELDEN RING Shadow of the Erdtree",
+      "price_tier": "aa",
+      "confirmed_owners": 5000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-06-27",
+      "source": "FromSoftware Official Expansion Milestone"
+    },
+    {
+      "app_id": 553850,
+      "name": "HELLDIVERS 2",
+      "price_tier": "aa",
+      "confirmed_owners": 12000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-05-14",
+      "source": "Sony Interactive Entertainment Earnings Report"
+    },
+    {
+      "app_id": 1363080,
+      "name": "Manor Lords",
+      "price_tier": "aa",
+      "confirmed_owners": 3000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-02-01",
+      "source": "Hooded Horse Official Sales Milestone"
+    },
+    {
+      "app_id": 1604030,
+      "name": "V Rising",
+      "price_tier": "aa",
+      "confirmed_owners": 5000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-01-21",
+      "source": "Stunlock Studios Steam Community Announcement"
+    },
+    {
+      "app_id": 1601580,
+      "name": "Frostpunk 2",
+      "price_tier": "aa",
+      "confirmed_owners": 511000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-11-14",
+      "source": "11 bit studios Q3 Financial Report"
+    },
+    {
+      "app_id": 1426210,
+      "name": "It Takes Two",
+      "price_tier": "aa",
+      "confirmed_owners": 23000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-03-06",
+      "source": "Hazelight Studios Official Milestone"
+    },
+    {
+      "app_id": 1903340,
+      "name": "Clair Obscur: Expedition 33",
+      "price_tier": "aa",
+      "confirmed_owners": 3300000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-05-27",
+      "source": "Sandfall Interactive / Kepler Milestone"
+    },
+    {
+      "app_id": 2001120,
+      "name": "Split Fiction",
+      "price_tier": "aa",
+      "confirmed_owners": 4000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-05-06",
+      "source": "Hazelight / EA Official Sales Milestone"
+    },
+    {
+      "app_id": 252490,
+      "name": "Rust",
+      "price_tier": "aa",
+      "confirmed_owners": 20000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-12-11",
+      "source": "Facepunch Studios Anniversary Blog"
+    },
+    {
+      "app_id": 1222140,
+      "name": "Detroit: Become Human",
+      "price_tier": "aa",
+      "confirmed_owners": 11000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-01-16",
+      "source": "Quantic Dream Official Sales Update"
+    },
+    {
+      "app_id": 292030,
+      "name": "The Witcher 3: Wild Hunt",
+      "price_tier": "aa",
+      "confirmed_owners": 50000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-05-29",
+      "source": "CD PROJEKT RED Sales Milestone"
+    },
+    {
+      "app_id": 2050650,
+      "name": "Resident Evil 4",
+      "price_tier": "aa",
+      "confirmed_owners": 9000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-12-31",
+      "source": "Capcom Platinum Titles Disclosure"
+    },
+    {
+      "app_id": 1245620,
+      "name": "ELDEN RING",
+      "price_tier": "aaa",
+      "confirmed_owners": 30000000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2025-04-28",
+      "source": "FromSoftware / Bandai Namco Steam Announcement"
+    },
+    {
+      "app_id": 1771300,
+      "name": "Kingdom Come: Deliverance II",
+      "price_tier": "aaa",
+      "confirmed_owners": 3000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-05-04",
+      "source": "Warhorse Studios Steam Announcement"
+    },
+    {
+      "app_id": 2358720,
+      "name": "Black Myth: Wukong",
+      "price_tier": "aaa",
+      "confirmed_owners": 20000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-09-20",
+      "source": "Game Science Official Sales Milestone"
+    },
+    {
+      "app_id": 1091500,
+      "name": "Cyberpunk 2077",
+      "price_tier": "aaa",
+      "confirmed_owners": 30000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-11-26",
+      "source": "CD PROJEKT RED Investor Presentation"
+    },
+    {
+      "app_id": 1086940,
+      "name": "Baldur's Gate 3",
+      "price_tier": "aaa",
+      "confirmed_owners": 15000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2024-03-21",
+      "source": "Larian Studios / Hasbro Sales Disclosure"
+    },
+    {
+      "app_id": 2183900,
+      "name": "Warhammer 40,000: Space Marine 2",
+      "price_tier": "aaa",
+      "confirmed_owners": 5000000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2024-11-26",
+      "source": "Focus Entertainment Official Announcement"
+    },
+    {
+      "app_id": 2246340,
+      "name": "Monster Hunter Wilds",
+      "price_tier": "aaa",
+      "confirmed_owners": 10000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-03-31",
+      "source": "Capcom Official Sales Milestone"
+    },
+    {
+      "app_id": 814380,
+      "name": "Sekiro: Shadows Die Twice",
+      "price_tier": "aaa",
+      "confirmed_owners": 10000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2023-09-26",
+      "source": "FromSoftware Official Sales Milestone"
+    },
+    {
+      "app_id": 2124490,
+      "name": "SILENT HILL 2",
+      "price_tier": "aaa",
+      "confirmed_owners": 2000000,
+      "milestone_kind": "copies_sold",
+      "milestone_date": "2025-01-29",
+      "source": "Konami Official Shipments & Digital Sales"
+    },
+    {
+      "app_id": 2767030,
+      "name": "Marvel Rivals",
+      "price_tier": "f2p",
+      "confirmed_owners": 40000000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2025-02-19",
+      "source": "NetEase Q4 Earnings Release"
+    },
+    {
+      "app_id": 2074920,
+      "name": "The First Descendant",
+      "price_tier": "f2p",
+      "confirmed_owners": 10000000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2024-07-09",
+      "source": "Nexon Official Launch Milestone"
+    },
+    {
+      "app_id": 230410,
+      "name": "Warframe",
+      "price_tier": "f2p",
+      "confirmed_owners": 70000000,
+      "milestone_kind": "players_reached",
+      "milestone_date": "2023-08-26",
+      "source": "Digital Extremes TennoCon Milestone"
+    }
+  ]
+}

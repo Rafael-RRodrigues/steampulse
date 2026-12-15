@@ -313,6 +313,7 @@ class CollectionPipeline:
         anns_df = self.db.fetch_announcements_df()
         estimates = self.estimator.estimate_catalog(games_df, anns_df)
         n_est = self.db.upsert_sales_estimates(estimates)
+        self.db.upsert_calibration_metrics(dict(self.estimator.calibration_metrics))
 
         summary = {
             "games_collected": int(sync_stats["games_stored"]),
@@ -403,6 +404,7 @@ class CollectionPipeline:
         anns_df = self.db.fetch_announcements_df()
         estimates = self.estimator.estimate_catalog(games_df, anns_df)
         self.db.upsert_sales_estimates(estimates)
+        self.db.upsert_calibration_metrics(dict(self.estimator.calibration_metrics))
         logger.info(
             "Single-app collection finished app_id=%d name=%s retries=%d steamspy_misses=%d "
             "ccu_misses=%d review_histogram_misses=%d",

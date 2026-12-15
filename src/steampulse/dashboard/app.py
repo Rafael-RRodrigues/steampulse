@@ -22,6 +22,7 @@ from steampulse.dashboard.components import (
     format_compact,
     inject_custom_css,
     render_bento_summary_and_donuts,
+    render_calibration_metrics_row,
     render_dark_cohort_card,
     render_milestone_feed_list,
     render_milestone_spotlight_grid,
@@ -56,6 +57,12 @@ def load_data(db_path: str) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
         db.fetch_tags_df(),
         db.fetch_announcements_df(),
     )
+
+
+@st.cache_data(ttl=300)
+def load_calibration_metrics(db_path: str) -> dict[str, object] | None:
+    db = SteamPulseDB(db_path=db_path)
+    return db.fetch_latest_calibration_metrics()
 
 
 def _compute_donut_segments(
@@ -177,6 +184,7 @@ def main() -> None:
                 pipeline.collect_top_sellers(limit=int(collect_limit), progress_callback=_cb)
             )
             load_data.clear()
+            load_calibration_metrics.clear()
             st.success(
                 f"Synced {summary['games_collected']} games & "
                 f"{summary['announcements_analyzed']} posts!"
@@ -193,6 +201,7 @@ def main() -> None:
                     res = asyncio.run(pipeline.collect_single_app(int(custom_appid)))
                 if res:
                     load_data.clear()
+                    load_calibration_metrics.clear()
                     st.success(f"Added {res['name']}!")
                     st.rerun()
                 else:
@@ -212,8 +221,8 @@ def main() -> None:
             """
             <div style="margin-top:20px; padding:12px 14px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:space-between;">
                 <div>
-                    <div style="font-size:0.79rem; font-weight:700; color:#F8FAFC;">Hybrid ML Engine v2.5</div>
-                    <div style="font-size:0.69rem; color:#94A3B8;">Boxleiter + RF + ISteamNews</div>
+                    <div style="font-size:0.79rem; font-weight:700; color:#F8FAFC;">Hybrid ML Engine v3.0</div>
+                    <div style="font-size:0.69rem; color:#94A3B8;">Boxleiter + Residual CV</div>
                 </div>
                 <span style="width:9px; height:9px; border-radius:50%; background:#D9F938;"></span>
             </div>
@@ -383,6 +392,9 @@ def main() -> None:
     # PAGE 2: VERIFIED SALES MILESTONES (GROUND TRUTH & CALIBRATION)
     # =========================================================================
     elif active_page == "🏆 Verified Milestones":
+        cal_metrics = load_calibration_metrics(str(db.db_path))
+        render_calibration_metrics_row(cal_metrics)
+
         spotlight_targets = [
             1245620,  # ELDEN RING
             2778580,  # Shadow of the Erdtree

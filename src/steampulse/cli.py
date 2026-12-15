@@ -100,6 +100,41 @@ def analyze_cmd(
     estimator = HybridSalesEstimator()
     estimates = estimator.estimate_catalog(games_df, anns_df)
     db.upsert_sales_estimates(estimates)
+    cal = dict(estimator.calibration_metrics)
+    db.upsert_calibration_metrics(cal)
+
+    if cal.get("status") == "calibrated_residual_cv":
+        console.print(
+            Panel.fit(
+                f"[bold cyan]Residual ML Calibration ({cal['cv_folds']}-Fold Cross-Validation)[/bold cyan]\n"
+                f"Model: [bold]{cal['model_name']}[/bold] | "
+                f"Verified Anchors: [bold green]{cal['n_anchors']}[/bold green] "
+                f"(excluded outliers: {cal.get('excluded_outliers', 0)})\n"
+                f"OOF CV MAE: [bold yellow]{float(cal['cv_mae'] or 0):,.0f}[/bold yellow] owners | "
+                f"OOF CV MAPE: [bold green]{float(cal['cv_mape_pct'] or 0):.2f}%[/bold green] | "
+                f"OOF CV RMSLE: [bold cyan]{float(cal['cv_rmsle'] or 0):.4f}[/bold cyan]\n"
+                f"Boxleiter Baseline — MAPE: [dim]{float(cal['baseline_mape_pct'] or 0):.2f}%[/dim] | "
+                f"RMSLE: [dim]{float(cal['baseline_rmsle'] or 0):.4f}[/dim]",
+                border_style="cyan",
+            )
+        )
+    else:
+        n_anc = int(cal.get("n_anchors") or 0)
+        req_anc = int(cal.get("min_anchors_required") or 10)
+        base_str = (
+            f" | Anchor Baseline MAPE: [yellow]{float(cal['baseline_mape_pct']):.2f}%[/yellow], "
+            f"RMSLE: [cyan]{float(cal['baseline_rmsle']):.4f}[/cyan]"
+            if cal.get("baseline_mape_pct") is not None and cal.get("baseline_rmsle") is not None
+            else ""
+        )
+        console.print(
+            Panel.fit(
+                f"[bold yellow]Dynamic Boxleiter Calibration (Fallback Mode)[/bold yellow]\n"
+                f"Verified Anchors: [bold]{n_anc}/{req_anc}[/bold] required for K-fold residual ML"
+                f"{base_str}",
+                border_style="yellow",
+            )
+        )
 
     enriched_df = db.fetch_enriched_games_df()
     tags_df = db.fetch_tags_df()

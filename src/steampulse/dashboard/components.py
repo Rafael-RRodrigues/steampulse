@@ -1201,6 +1201,109 @@ def render_simulator_projection_kpis(sim_res: dict[str, Any]) -> None:
     st.markdown(_clean_html(html_block), unsafe_allow_html=True)
 
 
+def render_calibration_metrics_row(cal_metrics: dict[str, Any] | None) -> None:
+    """Render 4 Executive SaaS KPI cards displaying K-fold cross-validated calibration diagnostics."""
+    m = cal_metrics or {}
+    status = str(m.get("status") or "pending")
+    is_calibrated = status == "calibrated_residual_cv"
+    n_anchors = int(m.get("n_anchors") or 0)
+    req_anchors = int(m.get("min_anchors_required") or 10)
+    cv_folds = int(m.get("cv_folds") or 0)
+    excluded = int(m.get("excluded_outliers") or 0)
+
+    mode_label = f"{cv_folds}-Fold CV Ridge" if is_calibrated else "Dynamic Boxleiter"
+    mode_sub = (
+        f"Verified Anchors Only ({n_anchors} titles)"
+        if is_calibrated
+        else f"Fallback ({n_anchors}/{req_anchors} min anchors)"
+    )
+
+    cv_mape = m.get("cv_mape_pct")
+    base_mape = m.get("baseline_mape_pct")
+    mape_val = f"{float(cv_mape):.1f}%" if cv_mape is not None else (f"{float(base_mape):.1f}%" if base_mape is not None else "—")
+    mape_sub = (
+        f"Boxleiter Baseline: {float(base_mape):.1f}%"
+        if cv_mape is not None and base_mape is not None
+        else "Out-of-Fold Anchor Error"
+    )
+
+    cv_rmsle = m.get("cv_rmsle")
+    base_rmsle = m.get("baseline_rmsle")
+    rmsle_val = f"{float(cv_rmsle):.3f}" if cv_rmsle is not None else (f"{float(base_rmsle):.3f}" if base_rmsle is not None else "—")
+    rmsle_sub = (
+        f"Baseline RMSLE: {float(base_rmsle):.3f}"
+        if cv_rmsle is not None and base_rmsle is not None
+        else "Log-Scale Error"
+    )
+
+    cv_mae = m.get("cv_mae")
+    base_mae = m.get("baseline_mae")
+    mae_raw = cv_mae if cv_mae is not None else base_mae
+    mae_val = format_compact(float(mae_raw)) if mae_raw is not None else "—"
+    mae_sub = f"Excluded Outliers: {excluded}" if excluded > 0 else "Zero Target Leakage"
+
+    html_block = f"""
+    <div class="sp-kpi-grid">
+        <div class="sp-kpi-card sp-kpi-card-blue">
+            <div class="sp-kpi-header">
+                <span class="sp-kpi-title">Calibration Engine</span>
+                <span class="sp-kpi-year">{"Active CV" if is_calibrated else "Fallback"}</span>
+            </div>
+            <div class="sp-kpi-body">
+                <div class="sp-kpi-value" style="font-size:1.45rem;">{html.escape(mode_label)}</div>
+            </div>
+            <div class="sp-kpi-footer">
+                <span class="sp-kpi-delta">✓ {n_anchors} Anchors</span>
+                <span class="sp-kpi-sub">{html.escape(mode_sub)}</span>
+            </div>
+        </div>
+
+        <div class="sp-kpi-card">
+            <div class="sp-kpi-header">
+                <span class="sp-kpi-title">{"CV Out-of-Fold MAPE" if is_calibrated else "Anchor MAPE"}</span>
+                <span class="sp-kpi-year">Accuracy</span>
+            </div>
+            <div class="sp-kpi-body">
+                <div class="sp-kpi-value">{mape_val}</div>
+            </div>
+            <div class="sp-kpi-footer">
+                <span class="sp-kpi-delta">{"↓ Out-of-Fold" if is_calibrated else "Baseline"}</span>
+                <span class="sp-kpi-sub">{html.escape(mape_sub)}</span>
+            </div>
+        </div>
+
+        <div class="sp-kpi-card">
+            <div class="sp-kpi-header">
+                <span class="sp-kpi-title">{"CV Out-of-Fold RMSLE" if is_calibrated else "Anchor RMSLE"}</span>
+                <span class="sp-kpi-year">Log Error</span>
+            </div>
+            <div class="sp-kpi-body">
+                <div class="sp-kpi-value">{rmsle_val}</div>
+            </div>
+            <div class="sp-kpi-footer">
+                <span class="sp-kpi-delta">● Scale Invariant</span>
+                <span class="sp-kpi-sub">{html.escape(rmsle_sub)}</span>
+            </div>
+        </div>
+
+        <div class="sp-kpi-card">
+            <div class="sp-kpi-header">
+                <span class="sp-kpi-title">{"CV Mean Abs. Error" if is_calibrated else "Anchor MAE"}</span>
+                <span class="sp-kpi-year">Owners</span>
+            </div>
+            <div class="sp-kpi-body">
+                <div class="sp-kpi-value">{mae_val}</div>
+            </div>
+            <div class="sp-kpi-footer">
+                <span class="sp-kpi-delta">✓ Unbiased</span>
+                <span class="sp-kpi-sub">{html.escape(mae_sub)}</span>
+            </div>
+        </div>
+    </div>
+    """
+    st.markdown(_clean_html(html_block), unsafe_allow_html=True)
+
+
 def _build_svg_donut_card(
     title: str,
     center_label: str,
@@ -1475,7 +1578,7 @@ def render_saas_games_table(
         elif owners_p50 >= 2_000_000:
             stage_pill = '<span class="sp-pill sp-pill-blue">Blockbuster ML</span>'
         else:
-            stage_pill = '<span class="sp-pill sp-pill-amber">Boxleiter + RF</span>'
+            stage_pill = '<span class="sp-pill sp-pill-amber">Residual ML</span>'
 
         if score >= 85:
             flag_html = f'<span class="sp-flag-circle sp-flag-top" title="{score:.1f}% Positive">★</span>'

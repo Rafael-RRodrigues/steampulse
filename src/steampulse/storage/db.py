@@ -109,6 +109,23 @@ class SteamPulseDB:
                     games_count INTEGER DEFAULT 0,
                     status VARCHAR NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS calibration_metrics (
+                    metric_id VARCHAR PRIMARY KEY,
+                    status VARCHAR NOT NULL,
+                    model_name VARCHAR NOT NULL,
+                    n_anchors INTEGER NOT NULL,
+                    min_anchors_required INTEGER NOT NULL,
+                    cv_folds INTEGER NOT NULL,
+                    cv_mae DOUBLE,
+                    cv_mape_pct DOUBLE,
+                    cv_rmsle DOUBLE,
+                    baseline_mae DOUBLE,
+                    baseline_mape_pct DOUBLE,
+                    baseline_rmsle DOUBLE,
+                    excluded_outliers INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
                 """
             )
             # Ensure newer columns exist when migrating an older DB file
@@ -134,6 +151,7 @@ class SteamPulseDB:
                 conn.execute("DELETE FROM dev_announcements;")
                 conn.execute("DELETE FROM game_tags;")
                 conn.execute("DELETE FROM games;")
+                conn.execute("DELETE FROM calibration_metrics;")
                 conn.execute("COMMIT;")
             except Exception:
                 conn.execute("ROLLBACK;")
@@ -449,6 +467,55 @@ class SteamPulseDB:
                 rows,
             )
         return len(rows)
+
+    def upsert_calibration_metrics(
+        self, metrics: dict[str, Any], *, metric_id: str | None = None
+    ) -> None:
+        """Persist cross-validated calibration diagnostic metrics."""
+        if not metrics:
+            return
+        now = datetime.now(UTC).replace(tzinfo=None)
+        eff_id = metric_id or uuid4().hex[:12]
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO calibration_metrics (
+                    metric_id, status, model_name, n_anchors, min_anchors_required,
+                    cv_folds, cv_mae, cv_mape_pct, cv_rmsle,
+                    baseline_mae, baseline_mape_pct, baseline_rmsle,
+                    excluded_outliers, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    eff_id,
+                    str(metrics.get("status") or "fallback_dynamic_boxleiter"),
+                    str(metrics.get("model_name") or "Dynamic Boxleiter"),
+                    int(metrics.get("n_anchors") or 0),
+                    int(metrics.get("min_anchors_required") or 10),
+                    int(metrics.get("cv_folds") or 0),
+                    metrics.get("cv_mae"),
+                    metrics.get("cv_mape_pct"),
+                    metrics.get("cv_rmsle"),
+                    metrics.get("baseline_mae"),
+                    metrics.get("baseline_mape_pct"),
+                    metrics.get("baseline_rmsle"),
+                    int(metrics.get("excluded_outliers") or 0),
+                    now,
+                ],
+            )
+
+    def fetch_latest_calibration_metrics(self) -> dict[str, Any] | None:
+        """Return the latest persisted calibration metrics record, if available."""
+        with self.connect(read_only=True) as conn:
+            df = conn.sql(
+                "SELECT * FROM calibration_metrics ORDER BY updated_at DESC LIMIT 1"
+            ).pl()
+        if df.is_empty():
+            return None
+        row = df.to_dicts()[0]
+        if isinstance(row.get("updated_at"), datetime):
+            row["updated_at"] = row["updated_at"].strftime("%Y-%m-%d %H:%M UTC")
+        return row
 
     def fetch_collection_runs_df(self) -> pl.DataFrame:
         """Return historical collection run metadata ordered newest first."""
